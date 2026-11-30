@@ -12,6 +12,26 @@ async function ensure(db) {
   ).run();
 }
 
+// เปลี่ยนสถานะคิวอัตโนมัติตามเวลาไทย (UTC+7): ถึงเวลาเริ่ม -> กำลังทำ, ครบระยะเวลา -> เสร็จสิ้น
+async function autoProgress(db, nowMs) {
+  const { results } = await db.prepare("SELECT id,data FROM queues WHERE status IN ('waiting','in_progress')").all();
+  const bkk = (nowMs === undefined ? Date.now() : nowMs) + 7 * 3600000;
+  const stmts = [];
+  for (const r of results) {
+    let q; try { q = JSON.parse(r.data); } catch (e) { continue; }
+    const d = String(q.date || '').split('-').map(Number), t = String(q.time || '').split(':').map(Number);
+    if (!d[0] || !d[1] || !d[2]) continue;
+    const start = Date.UTC(d[0], d[1] - 1, d[2], t[0] || 0, t[1] || 0);
+    const end = start + (Number(q.durationMins) || 45) * 60000;
+    const next = bkk >= end ? 'completed' : (bkk >= start ? 'in_progress' : q.status);
+    if (next !== q.status) {
+      q.status = next;
+      stmts.push(db.prepare('UPDATE queues SET status=?,data=?,updated_at=? WHERE id=?').bind(next, JSON.stringify(q), Date.now(), r.id));
+    }
+  }
+  if (stmts.length) await db.batch(stmts);
+}
+
 async function listAll(db) {
   const { results } = await db.prepare('SELECT data FROM queues ORDER BY date, time').all();
   return results.map(r => JSON.parse(r.data));
@@ -26,6 +46,7 @@ async function getClosed(db) {
 async function handleGet(env, admin) {
   if (!env.DB) return json({ error: 'D1 binding "DB" not found' }, 500);
   await ensure(env.DB);
+  await autoProgress(env.DB).catch(() => {});
   return json({ queues: view(admin, await listAll(env.DB)), admin, closed: await getClosed(env.DB) });
 }
 
@@ -89,6 +110,7 @@ async function handlePost(env, request, admin) {
     }
   }
   if (stmts.length) await db.batch(stmts);
+  await autoProgress(db).catch(() => {});
   if (!admin && created.length) await Promise.all([tgNotify(env, created).catch(() => {}), pushNotify(env, created, new URL(request.url).origin).catch(() => {})]);
   return json({ ok: true, conflicts, queues: view(admin, await listAll(db)), admin, closed: await getClosed(db) });
 }
