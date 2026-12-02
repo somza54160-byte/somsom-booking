@@ -3603,32 +3603,6 @@ body.is-admin #header-install-btn{display:none}
 #view-customer .ccal-d.sel{background:#6c6f57;border-color:#575a45;box-shadow:0 6px 14px rgba(87,90,69,.35)}
 #view-customer .ccal-d.closed.sel{background:#47372c;border-color:#47372c}
 </style>
-<style id="card-compact">
-#cust-services-grid{gap:8px}
-#cust-services-grid .svc-card:not(.combo) .svc-pic,#cust-services-grid .svc-card:not(.combo) .svc-ico{aspect-ratio:1/1}
-#cust-services-grid .svc-card:not(.combo) .svc-ico{font-size:2.3rem}
-#cust-services-grid .svc-card:not(.combo) .svc-body{gap:4px 6px;padding:8px 10px 10px}
-#cust-services-grid .svc-card:not(.combo) .svc-name{min-height:2.4em;font-size:.86rem}
-#cust-services-grid .svc-card:not(.combo) .svc-meta{font-size:.66rem;padding:2px 8px}
-#cust-services-grid .svc-card:not(.combo) .svc-price{font-size:1rem}
-#cust-services-grid .svc-card:not(.combo) .svc-check{top:6px;right:6px;width:20px;height:20px}
-#cust-services-grid .svc-card .svc-badge{top:6px;left:6px;font-size:.58rem;padding:2px 7px}
-#cust-services-grid .svc-card.combo .svc-pics{padding:10px 4px 10px 10px}
-#cust-services-grid .svc-card.combo .svc-pics .svc-pic{flex-basis:68px;width:68px}
-#cust-services-grid .svc-card.combo .svc-plus{left:calc(10px + 68px - 8px - 14px);width:24px;height:24px}
-#cust-services-grid .svc-card.combo .svc-body{padding:10px 34px 10px 8px;gap:4px 6px}
-#cust-services-grid .svc-card.combo .svc-name{font-size:.94rem}
-#cust-services-grid .svc-card.combo .svc-price{font-size:1.08rem}
-@media(min-width:600px){#cust-services-grid .svc-card.combo .svc-pics .svc-pic{flex-basis:92px;width:92px}#cust-services-grid .svc-card.combo .svc-plus{left:calc(10px + 92px - 8px - 14px)}}
-#cust-drink-cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-@media(min-width:640px){#cust-drink-cards{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}}
-#cust-drink-cards .drk-card{padding:6px;gap:4px;border-radius:14px}
-#cust-drink-cards .drk-card.none{padding:8px 10px}
-#cust-drink-cards .drk-img{border-radius:9px;font-size:1.6rem}
-#cust-drink-cards .drk-name{font-size:.76rem}#cust-drink-cards .drk-price{font-size:.8rem}
-#cust-drink-cards .drk-card .svc-check{top:10px;right:10px;width:20px;height:20px}
-#cust-drink-cards .drk-card.none .svc-check{top:auto;right:auto}
-</style>
 </head>
 <body>
     <!-- =====================================================================
