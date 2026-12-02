@@ -3507,6 +3507,23 @@ body.is-admin #header-install-btn{display:none}
 .shop-contact-card .contact-tile-actions{flex:0 0 auto}
 @media (max-width:420px){.shop-contact-card .contact-tile-actions{width:100%}.shop-contact-card .contact-tile-actions>*{flex:1;text-align:center;justify-content:center}}
 </style>
+<style id="svc-fit">
+#cust-services-grid{align-items:start}
+#cust-services-grid .svc-card:not(.combo){padding:0;gap:0;overflow:hidden}
+#cust-services-grid .svc-card:not(.combo) .svc-pic{width:100%;height:auto;border-radius:0;background:none}
+#cust-services-grid .svc-card:not(.combo) .svc-pic img{width:100%;height:auto;max-height:none;object-fit:contain;display:block}
+#cust-services-grid .svc-card:not(.combo) .svc-check{top:8px;right:8px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+#cust-services-grid .svc-card:not(.combo) .svc-body{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:11px 12px 12px}
+#cust-services-grid .svc-card:not(.combo) .svc-pic+.svc-body{border-top:1px solid var(--border-warm)}
+#cust-services-grid .svc-card:not(.combo) .svc-ico{margin:12px 12px 0}
+#cust-services-grid .svc-card:not(.combo) .svc-name{flex:0 0 100%;font-size:.95rem;font-weight:800;line-height:1.3;letter-spacing:.1px;text-wrap:balance}
+#cust-services-grid .svc-card:not(.combo) .svc-badge{order:-1;margin-right:100%;font-size:.64rem;padding:2px 9px}
+#cust-services-grid .svc-card:not(.combo) .svc-meta{font-size:.72rem;font-weight:700;color:var(--text-coffee);background:var(--bg-latte);border-radius:99px;padding:3px 9px;line-height:1.2;white-space:nowrap}
+#cust-services-grid .svc-card:not(.combo) .svc-price{margin:0 0 0 auto;font-size:1.08rem;font-weight:900;line-height:1.1;color:var(--peach-dark);display:flex;align-items:baseline;gap:5px;white-space:nowrap}
+#cust-services-grid .svc-card:not(.combo) .svc-price s{font-size:.7rem;font-weight:700;color:#a8927f}
+#cust-services-grid .svc-card.combo .svc-pic{background:var(--bg-latte)}
+#cust-services-grid .svc-card.combo .svc-pic img{object-fit:contain}
+</style>
 </head>
 <body>
     <!-- =====================================================================
@@ -7747,6 +7764,7 @@ function renderCustomerServiceTabs() {
     grid.innerHTML = shown.map(function (srv) {
         const sel = customerSelectedServices.indexOf(srv.id) !== -1;
         const off = srv.base > srv.price ? Math.round((1 - srv.price / srv.base) * 100) : 0;
+        const priceHtml = '<span class="svc-price">' + (srv.base > srv.price ? '<s>' + srv.base.toLocaleString() + '</s>' : '') + '<span>' + srv.price.toLocaleString() + ' ฿</span>' + (off ? '<small style="color:#e0474c">-' + off + '%</small>' : '') + '</span>';
         return '<button type="button" class="svc-card' + (srv.isCombo ? ' combo' : '') + (sel ? ' selected' : '') + '" aria-pressed="' + sel + '" onclick="toggleCustomerService(\\'' + srv.id + '\\')">' +
             (((appCfg.photos || {})[srv.id]) ? '<span class="svc-pic"><img src="' + (appCfg.photos || {})[srv.id] + '" alt="" loading="lazy"></span>' : '<span class="svc-ico">' + svcIcon(srv) + '</span>') +
             '<span class="svc-body">' +
@@ -7755,8 +7773,9 @@ function renderCustomerServiceTabs() {
                 (srv.isAddon && srv.badge ? '<span class="svc-badge add">' + escapeHtml(srv.badge) + '</span>' : '') +
                 (srv.promo ? '<span class="svc-badge promo">🔥 ' + escapeHtml(srv.promo) + '</span>' : '') +
                 '<span class="svc-meta">⏱ ' + escapeHtml(srv.durationLabel) + '</span>' +
+                (srv.isCombo ? '' : priceHtml) +
             '</span>' +
-            '<span class="svc-price">' + (srv.base > srv.price ? '<s>' + srv.base.toLocaleString() + '</s>' : '') + '<span>' + srv.price.toLocaleString() + ' ฿</span>' + (off ? '<small style="color:#e0474c">-' + off + '%</small>' : '') + '</span>' +
+            (srv.isCombo ? priceHtml : '') +
             '<span class="svc-check">✓</span>' +
         '</button>';
     }).join('') || '<div class="svc-empty">ยังไม่มีรายการในหมวดนี้</div>';
