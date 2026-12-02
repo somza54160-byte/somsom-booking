@@ -3570,6 +3570,39 @@ body.is-admin #header-install-btn{display:none}
 #cust-services-grid .svc-card .svc-badge{animation:svcBlink 1.1s ease-in-out infinite;transform-origin:left top}
 @media (prefers-reduced-motion:reduce){#cust-services-grid .svc-card .svc-badge{animation:none}}
 </style>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap">
+<style id="theme-sage">
+/* ธีมโทนครีม-เซจ เฉพาะหน้าจองคิวลูกค้า (#view-customer) — ไม่กระทบหน้าแอดมิน */
+#view-customer{--bg-cream:#faf4ee;--bg-latte:#f3e8de;--bg-peach-soft:#f1ddd2;--surface-soft:#fbf6f2;--border-warm:#e4d4c6;--border-peach:#d8c6b4;--text-espresso:#47372c;--text-coffee:#6b5848;--text-muted:#8a7565;--peach:#6c6f57;--peach-dark:#575a45;--peach-light:#ecefe0;--caramel:#b87a43;--serif:'Noto Serif Thai','Noto Sans Thai',Georgia,serif;font-family:'Noto Sans Thai',Tahoma,system-ui,sans-serif}
+#view-customer .hero-card{background:radial-gradient(circle at 85% 30%,#ecd2b4 0,transparent 42%),linear-gradient(120deg,#eadccf,#dcc7b4);border:0;border-radius:26px;padding:28px 26px;box-shadow:none}
+#view-customer .hero-card h2{font-family:var(--serif);font-weight:600;font-size:1.55rem;line-height:1.3}
+@media(min-width:640px){#view-customer .hero-card h2{font-size:2rem}#view-customer .hero-card{padding:38px 40px}}
+#view-customer .hero-card p{color:#6b5848;font-size:.88rem}
+#view-customer .hero-badge{background:rgba(255,255,255,.7);color:#575a45;border:1px solid rgba(108,111,87,.25);font-weight:600}
+#view-customer .card{background:#fbf6f2;border:1px solid #e4d4c6;border-radius:22px;box-shadow:0 6px 20px rgba(71,55,44,.06)}
+#view-customer .section-title{font-family:var(--serif);font-weight:600;color:#47372c}
+#view-customer .step-badge{background:#6c6f57;color:#fff}
+#view-customer .svc-tab{font-weight:600;background:#fbf6f2}
+#view-customer .svc-tab.on{background:#47372c;border-color:#47372c;box-shadow:none}
+#view-customer .svc-card,#view-customer .drk-card{background:#fff;border:1.5px solid #e4d4c6;border-radius:18px;box-shadow:none}
+#view-customer .svc-card.combo{background:linear-gradient(135deg,#f6e6dc,#ecd4c6)}
+#view-customer .svc-card.selected,#view-customer .drk-card.selected{border-color:#6c6f57;background:#f1f3e8;box-shadow:0 0 0 3px rgba(108,111,87,.18)}
+#view-customer .svc-card.combo.selected{background:linear-gradient(135deg,#e9ecd9,#dde2c8)}
+#view-customer .svc-ico{background:#f1e4d8}
+#view-customer .svc-name{font-family:var(--serif);font-weight:600}
+#view-customer .svc-price,#view-customer .price-num{color:#b87a43;font-family:var(--serif);font-weight:700}
+#view-customer .svc-badge{background:#b87a43}
+#view-customer .svc-badge.add{background:#f3e8de;color:#6b5848;border-color:#d8c6b4}
+#view-customer .btn-primary{background:#6c6f57;box-shadow:0 6px 16px rgba(87,90,69,.28);border-radius:99px}
+#view-customer .btn-primary:hover:not(:disabled){filter:none;background:#575a45}
+#view-customer .input-control{background:#fff;border-color:#e4d4c6;border-radius:14px}
+#view-customer .input-control:focus{border-color:#6c6f57;box-shadow:0 0 0 3px rgba(108,111,87,.18)}
+#view-customer .summary-box{background:#f3e8de;border-color:#e4d4c6;border-radius:18px}
+#view-customer .summary-total{border-top-color:#d8c6b4}
+#view-customer .shop-contact-card{background:#f1ddd2;border-color:#e4d4c6;border-radius:22px}
+#view-customer .ccal-d.sel{background:#6c6f57;border-color:#575a45;box-shadow:0 6px 14px rgba(87,90,69,.35)}
+#view-customer .ccal-d.closed.sel{background:#47372c;border-color:#47372c}
+</style>
 </head>
 <body>
     <!-- =====================================================================
