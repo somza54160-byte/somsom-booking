@@ -3508,16 +3508,16 @@ body.is-admin #header-install-btn{display:none}
 @media (max-width:420px){.shop-contact-card .contact-tile-actions{width:100%}.shop-contact-card .contact-tile-actions>*{flex:1;text-align:center;justify-content:center}}
 </style>
 <style id="svc-fit">
-#cust-services-grid{align-items:start}
-#cust-services-grid .svc-card:not(.combo){padding:0;gap:0;overflow:hidden}
-#cust-services-grid .svc-card:not(.combo) .svc-pic{width:100%;height:auto;border-radius:0;background:none}
-#cust-services-grid .svc-card:not(.combo) .svc-pic img{width:100%;height:auto;max-height:none;object-fit:contain;display:block}
+#cust-services-grid{align-items:stretch}
+#cust-services-grid .svc-card:not(.combo){padding:0;gap:0;overflow:hidden;height:100%}
+#cust-services-grid .svc-card:not(.combo) .svc-pic,#cust-services-grid .svc-card:not(.combo) .svc-ico{display:flex;align-items:center;justify-content:center;width:100%;height:auto;aspect-ratio:4/5;border-radius:0;margin:0;background:var(--bg-latte)}
+#cust-services-grid .svc-card:not(.combo) .svc-pic img{width:100%;height:100%;max-height:none;object-fit:contain;display:block}
+#cust-services-grid .svc-card:not(.combo) .svc-ico{font-size:3rem}
 #cust-services-grid .svc-card:not(.combo) .svc-check{top:8px;right:8px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
-#cust-services-grid .svc-card:not(.combo) .svc-body{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:11px 12px 12px}
-#cust-services-grid .svc-card:not(.combo) .svc-pic+.svc-body{border-top:1px solid var(--border-warm)}
-#cust-services-grid .svc-card:not(.combo) .svc-ico{margin:12px 12px 0}
-#cust-services-grid .svc-card:not(.combo) .svc-name{flex:0 0 100%;font-size:.95rem;font-weight:800;line-height:1.3;letter-spacing:.1px;text-wrap:balance}
-#cust-services-grid .svc-card:not(.combo) .svc-badge{order:-1;margin-right:100%;font-size:.64rem;padding:2px 9px}
+#cust-services-grid .svc-card:not(.combo) .svc-body{flex:1 1 auto;flex-direction:row;flex-wrap:wrap;align-items:center;align-content:space-between;gap:6px 8px;padding:11px 12px 12px;border-top:1px solid var(--border-warm)}
+#cust-services-grid .svc-card:not(.combo) .svc-name{flex:0 0 100%;min-height:2.6em;font-size:.95rem;font-weight:800;line-height:1.3;letter-spacing:.1px;text-wrap:balance}
+#cust-services-grid .svc-card:not(.combo) .svc-badge{position:absolute;top:8px;left:8px;z-index:2;margin:0;font-size:.64rem;padding:3px 9px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+#cust-services-grid .svc-card:not(.combo) .svc-badge.add+.svc-badge.promo{top:32px}
 #cust-services-grid .svc-card:not(.combo) .svc-meta{font-size:.72rem;font-weight:700;color:var(--text-coffee);background:var(--bg-latte);border-radius:99px;padding:3px 9px;line-height:1.2;white-space:nowrap}
 #cust-services-grid .svc-card:not(.combo) .svc-price{margin:0 0 0 auto;font-size:1.08rem;font-weight:900;line-height:1.1;color:var(--peach-dark);display:flex;align-items:baseline;gap:5px;white-space:nowrap}
 #cust-services-grid .svc-card:not(.combo) .svc-price s{font-size:.7rem;font-weight:700;color:#a8927f}
