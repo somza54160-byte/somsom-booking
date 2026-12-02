@@ -7802,7 +7802,7 @@ function renderCustomerServiceTabs() {
         const off = srv.base > srv.price ? Math.round((1 - srv.price / srv.base) * 100) : 0;
         let picHtml = '';
         if (srv.isCombo) {
-            const pa = svcPhotoOf('straighten'), pb = svcPhotoOf('color');
+            const phs = appCfg.photos || {}, pa = phs[srv.id] || svcPhotoOf('straighten'), pb = phs[srv.id + '__2'] || svcPhotoOf('color');
             if (pa && pb) picHtml = '<span class="svc-pics"><span class="svc-pic a"><img src="' + pa + '" alt="" loading="lazy"><em>ยืดผม</em></span><span class="svc-pic b"><img src="' + pb + '" alt="" loading="lazy"><em>ทำสีผม</em></span><span class="svc-plus">+</span></span>';
         }
         if (!picHtml) picHtml = ((appCfg.photos || {})[srv.id]) ? '<span class="svc-pic"><img src="' + (appCfg.photos || {})[srv.id] + '" alt="" loading="lazy"></span>' : '<span class="svc-ico">' + svcIcon(srv) + '</span>';
@@ -8487,6 +8487,62 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('mess
     window.ensurePush = ensurePush;
     setTimeout(ensurePush, 2500); setInterval(ensurePush, 15000);
 })();
+</script>
+<script id="ux-combo2-js">
+/* คอมโบ: รูปที่ 2 (ฝั่งขวา) เปลี่ยนได้ในหน้า "รายการ" (รูปที่ 1 คือรูปของรายการคอมโบ) */
+const COMBO_ID = 'straighten_color_combo', COMBO_K2 = COMBO_ID + '__2';
+let prCombo2 = (appCfg.photos || {})[COMBO_K2] || '';
+const _prInitC = prInit;
+prInit = function () { _prInitC(); prCombo2 = (appCfg.photos || {})[COMBO_K2] || ''; };
+function prCombo2Upload(inp) {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    const rd = new FileReader();
+    rd.onload = function () {
+        const im = new Image();
+        im.onload = function () {
+            const W = 480, H = 600, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+            const c = cv.getContext('2d'), r = Math.max(W / im.width, H / im.height), w = im.width * r, hh = im.height * r;
+            c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); c.drawImage(im, (W - w) / 2, (H - hh) / 3, w, hh);
+            prCombo2 = cv.toDataURL('image/jpeg', 0.8); prMark(); renderPe();
+        };
+        im.onerror = function () { showToast('เปิดรูปนี้ไม่ได้ ลองรูปอื่น', 'error'); };
+        im.src = rd.result;
+    };
+    rd.readAsDataURL(f);
+}
+function prCombo2Clear() { prCombo2 = ''; prMark(); renderPe(); }
+const _renderPeC = renderPe;
+renderPe = function () {
+    _renderPeC();
+    if (prSec !== 'items' && prSec !== 'promo') return;
+    document.querySelectorAll('#pe-list .pr-card').forEach(function (c, i) {
+        const x = pe[i]; if (!x || x.id !== COMBO_ID || c.querySelector('.pr-combo2')) return;
+        const shown = prCombo2 || svcPhotoOf('color');
+        const row = document.createElement('div'); row.className = 'pr-row pr-combo2';
+        row.innerHTML = '<div class="pr-dimg">' + (shown ? '<img src="' + shown + '" alt="">' : '<span>🎨</span>') + '</div><div style="display:flex;flex-direction:column;gap:6px">' +
+            '<div style="font-size:.74rem;font-weight:700;color:#8a6f5a">รูปที่ 2 ของการ์ดคอมโบ (ฝั่งขวา)<br>รูปด้านบนคือรูปที่ 1 (ฝั่งซ้าย)</div>' +
+            '<label class="pr-mini">📷 ' + (prCombo2 ? 'เปลี่ยนรูปที่ 2' : 'เพิ่มรูปที่ 2') + '<input type="file" accept="image/*" style="display:none" onchange="prCombo2Upload(this)"></label>' +
+            (prCombo2 ? '<button type="button" class="pr-mini grey" onclick="prCombo2Clear()">ลบรูปที่ 2 (ใช้รูปทำสีผม)</button>' : '') + '</div>';
+        const first = c.querySelector('.pr-row');
+        if (first && first.parentNode === c) first.insertAdjacentElement('afterend', row); else c.appendChild(row);
+    });
+};
+const _saveC = savePricing;
+savePricing = async function () { window.__prCombo2 = prCombo2 || ''; return _saveC(); };
+const _fetchC = window.fetch;
+window.fetch = function (u, o) {
+    try {
+        if (window.__prCombo2 !== undefined && typeof u === 'string' && u.indexOf('/api/config') === 0 && o && o.method === 'POST') {
+            const b = JSON.parse(o.body);
+            if (b.photos && typeof b.photos === 'object') {
+                if (window.__prCombo2) b.photos[COMBO_K2] = window.__prCombo2; else delete b.photos[COMBO_K2];
+                o = Object.assign({}, o, { body: JSON.stringify(b) });
+            }
+            window.__prCombo2 = undefined;
+        }
+    } catch (e) {}
+    return _fetchC.call(this, u, o);
+};
 </script>
 </body>
 </html>`;
