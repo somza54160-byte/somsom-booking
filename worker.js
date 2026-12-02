@@ -5167,7 +5167,7 @@ function logoFx(style) {
             let seen = ''; try { seen = localStorage.getItem('somsom_promo_seen'); } catch (e) {}
             const pp = document.getElementById('promo-pop');
             if ((act.length || appCfg.announcement) && seen !== sig && !adminToken) {
-                if (!pp) { const d = document.createElement('div'); d.id = 'promo-pop'; d.className = 'blink'; d.innerHTML = '<b>🎉 โปรโมชั่นใหม่ / โปรโมชั่นพิเศษ!</b><br>' + (appCfg.announcement ? escH(appCfg.announcement) + '<br>' : '') + act.slice(0, 3).map(function (x) { return escH(x.name) + ' เพียง ' + x.price.toLocaleString() + ' บาท'; }).join('<br>') + '<br><button class="pm-btn" id="pp-x">รับทราบ</button>'; document.body.appendChild(d); document.getElementById('pp-x').onclick = function () { try { localStorage.setItem('somsom_promo_seen', sig); } catch (e) {} d.remove(); }; }
+                if (!pp) { const d = document.createElement('div'); d.id = 'promo-pop'; d.className = 'blink'; d.innerHTML = '<b>🎉 โปรโมชั่นใหม่ / โปรโมชั่นพิเศษ!</b><br><button class="pm-btn" id="pp-x">รับทราบ</button>'; document.body.appendChild(d); document.getElementById('pp-x').onclick = function () { try { localStorage.setItem('somsom_promo_seen', sig); } catch (e) {} d.remove(); }; }
             } else if (pp && !(act.length || appCfg.announcement)) pp.remove();
         }
         let pe = [];
