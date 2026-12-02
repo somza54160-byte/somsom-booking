@@ -2385,12 +2385,15 @@ const HTML = `<!DOCTYPE html>
 
         .booking-right-sticky {
             position: static;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            min-width: 0;
         }
 
         @media (min-width: 1024px) {
             .booking-right-sticky {
-                position: sticky;
-                top: 78px;
+                position: static;
             }
         }
 
@@ -3900,11 +3903,31 @@ body.is-admin #header-install-btn{display:none}
                 </div>
 
                 <!-- Right Column: Customer Info, Welcome Drink & Live Summary -->
-                <div class="card booking-right-sticky">
+                <div class="booking-right-sticky">
+                  <div class="card" id="cust-drink-card">
                     <div class="section-heading">
                         <div class="section-title">
                             <span class="step-badge">3</span>
-                            <span>ข้อมูลผู้จอง &amp; เมนูเครื่องดื่ม</span>
+                            <span>เมนูเครื่องดื่ม</span>
+                        </div>
+                    </div>
+                    <div class="modal-form-grid">
+                        <div>
+                            <label class="field-label" for="cust-drink">เมนูเครื่องดื่ม (เลือกได้หลายรายการ • คิดราคาแยกจากบริการ)</label>
+                            <input type="hidden" id="cust-drink" value="ไม่รับเครื่องดื่ม">
+                            <div id="cust-drink-tabs" class="svc-tabs" role="tablist" aria-label="หมวดเครื่องดื่ม"></div>
+                            <div id="cust-drink-cards" class="drk-cards"></div>
+                            <div style="font-size:0.73rem; color:var(--text-coffee); margin-top:4px;">เครื่องดื่มคิดราคาตามเมนู • บริการ Wi-Fi ฟรี</div>
+                        </div>
+
+                    </div>
+                  </div>
+
+                  <div class="card" id="cust-info-card">
+                    <div class="section-heading">
+                        <div class="section-title">
+                            <span class="step-badge">4</span>
+                            <span>ข้อมูลผู้จอง</span>
                         </div>
                     </div>
 
@@ -3920,19 +3943,13 @@ body.is-admin #header-install-btn{display:none}
                         </div>
 
                         <div>
-                            <label class="field-label" for="cust-drink">เมนูเครื่องดื่ม (เลือกได้หลายรายการ • คิดราคาแยกจากบริการ)</label>
-                            <input type="hidden" id="cust-drink" value="ไม่รับเครื่องดื่ม">
-                            <div id="cust-drink-tabs" class="svc-tabs" role="tablist" aria-label="หมวดเครื่องดื่ม"></div>
-                            <div id="cust-drink-cards" class="drk-cards"></div>
-                            <div style="font-size:0.73rem; color:var(--text-coffee); margin-top:4px;">เครื่องดื่มคิดราคาตามเมนู • บริการ Wi-Fi ฟรี</div>
-                        </div>
-
-                        <div>
                             <label class="field-label" for="cust-note">หมายเหตุ</label>
                             <input type="text" id="cust-note" class="input-control" placeholder="เช่น ความยาวผม โทนสีที่ต้องการ หรือคำขอพิเศษ">
                         </div>
                     </div>
+                  </div>
 
+                  <div class="card" id="cust-summary-card">
                     <div class="summary-box">
                         <div style="font-size:0.86rem; font-weight:800; margin-bottom:6px; color:var(--text-espresso);">สรุปรายการจองคิว</div>
                         <div class="summary-row">
@@ -3969,6 +3986,7 @@ body.is-admin #header-install-btn{display:none}
                     <button type="submit" id="cust-submit-btn" class="btn btn-primary" style="width:100%; padding:13px 16px; font-size:0.94rem;">
                         ยืนยันจองคิวและรับบัตรคิว
                     </button>
+                  </div>
                 </div>
             </form>
 
