@@ -430,8 +430,17 @@ async function drinkRoutes(env, request, p, admin) {
     const order = { id: 'o' + now.toString(36) + Math.random().toString(36).slice(2, 5), no, ts: now, name, phone, note: String(b.note || '').trim().slice(0, 200), pickup: String(b.pickup || '').trim().slice(0, 40), items, total, status: 'new' };
     list.unshift(order);
     await setKey(env.DB, 'drinkOrders', list.slice(0, 300));
-    await tgText(env, '🥤 ออเดอร์เครื่องดื่มใหม่ #' + no + '\n' + items.map(x => '• ' + x.name + ' x' + x.qty).join('\n') + '\nรวม ' + total + ' บาท\nชื่อ: ' + name + ' โทร ' + phone + (order.pickup ? '\nรับ: ' + order.pickup : '') + (order.note ? '\nหมายเหตุ: ' + order.note : ''));
+    await tgText(env, '🥤 ออเดอร์เครื่องดื่มใหม่ #' + no + '\n' + items.map(x => '• ' + x.name + ' x' + x.qty).join('\n') + '\nรวม ' + total + ' บาท\nชื่อ: ' + name + ' โทร ' + phone + (order.note ? '\nหมายเหตุ: ' + order.note : ''));
     return json({ ok: true, no, total });
+  }
+  if (p === '/api/drink-orders/delete' && request.method === 'POST') {
+    if (!admin) return json({ error: 'unauthorized' }, 401);
+    const b = await request.json().catch(() => ({}));
+    const list = (await getKey(env.DB, 'drinkOrders')) || [];
+    const keep = b.done ? list.filter(o => o.status !== 'done' && o.status !== 'cancel') : list.filter(o => o.id !== b.id);
+    if (keep.length === list.length) return json({ error: 'not found' }, 404);
+    await setKey(env.DB, 'drinkOrders', keep);
+    return json({ ok: true, removed: list.length - keep.length });
   }
   if (p === '/api/drink-orders/status' && request.method === 'POST') {
     if (!admin) return json({ error: 'unauthorized' }, 401);
@@ -551,7 +560,6 @@ var saved={};try{saved=JSON.parse(localStorage.getItem('drk_cust')||'{}')}catch(
 openSheet('<h3>ยืนยันออเดอร์</h3><div class="sum">'+rows+'<div class="tt"><span>รวมทั้งหมด</span><b>'+baht(t.t)+' ฿</b></div></div>'
 +'<label>ชื่อผู้สั่ง *</label><input id="fn" maxlength="60" placeholder="กรอกชื่อ" value="'+esc(saved.name||'')+'">'
 +'<label>เบอร์โทร *</label><input id="fp" type="tel" inputmode="numeric" maxlength="14" placeholder="เช่น 0638908656" value="'+esc(saved.phone||'')+'">'
-+'<label>รับเครื่องดื่ม</label><select id="fk"><option>รับที่ร้านทันที</option><option>ประมาณ 15 นาที</option><option>ประมาณ 30 นาที</option><option>ประมาณ 1 ชั่วโมง</option></select>'
 +'<label>หมายเหตุ</label><textarea id="fo" rows="2" maxlength="200" placeholder="เช่น หวานน้อย ไม่ใส่น้ำแข็ง"></textarea>'
 +'<div class="err" id="fe"></div><div style="display:flex;gap:10px;margin-top:8px"><button class="ghost" id="fc">ยกเลิก</button><button class="go" id="fs" style="flex:1">ยืนยันสั่งเลย</button></div>');
 $('fc').onclick=closeSheet;
@@ -560,7 +568,7 @@ if(!name){$('fe').textContent='กรุณากรอกชื่อ';return}
 if(phone.replace(/[^0-9]/g,'').length<9){$('fe').textContent='กรุณากรอกเบอร์โทรให้ถูกต้อง';return}
 $('fs').disabled=true;$('fe').textContent='';
 var items=Object.keys(CART).map(function(k){return{id:k,qty:CART[k]}});
-fetch('/api/drink-orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,phone:phone,pickup:$('fk').value,note:$('fo').value,items:items})})
+fetch('/api/drink-orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,phone:phone,note:$('fo').value,items:items})})
 .then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})}).then(function(x){
 if(!x.ok){$('fe').textContent=x.j.error||'สั่งไม่สำเร็จ ลองใหม่อีกครั้ง';$('fs').disabled=false;return}
 try{localStorage.setItem('drk_cust',JSON.stringify({name:name,phone:phone}))}catch(e){}
@@ -572,7 +580,7 @@ fetch('/api/drink-menu').then(function(r){return r.json()}).then(function(j){MEN
 if(SHOP.shopName)$('shopname').textContent=SHOP.shopName;if(SHOP.hours)$('hrs').textContent='☕ เปิด '+SHOP.hours;
 if(SHOP.phone)$('contact').textContent='โทรสอบถาม '+SHOP.phone;render()}).catch(function(){$('empty').textContent='โหลดเมนูไม่สำเร็จ ลองรีเฟรชหน้า'});
 /* ---- มุมเจ้าของร้าน ---- */
-var LAB={new:'ใหม่',making:'กำลังทำ',done:'เสร็จแล้ว',cancel:'ยกเลิก'},timer=0,SEEN=null,ALL=false,SOUND=true,AC=null,ALERTING=0,ORDERS=[];
+var LAB={new:'ใหม่',cancel:'ยกเลิก'},timer=0,SEEN=null,ALL=false,SOUND=true,AC=null,ALERTING=0,ORDERS=[];
 function timeStr(ts){var d=new Date(ts);return d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})+' น.'}
 function audio(){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state!=='running')AC.resume()}catch(e){}return AC}
 function beep(f,t,d){try{var o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=f;o.connect(g);g.connect(AC.destination);g.gain.setValueAtTime(0.0001,AC.currentTime+t);g.gain.exponentialRampToValueAtTime(0.5,AC.currentTime+t+0.02);g.gain.exponentialRampToValueAtTime(0.0001,AC.currentTime+t+d);o.start(AC.currentTime+t);o.stop(AC.currentTime+t+d+0.05)}catch(e){}}
@@ -583,16 +591,18 @@ function wake(){try{navigator.wakeLock&&navigator.wakeLock.request('screen').cat
 function renderOrders(){var act=ORDERS.filter(function(o){return o.status==='new'||o.status==='making'}),nw=ORDERS.filter(function(o){return o.status==='new'}).length;
 var l=ALL?ORDERS:act;
 var muted=SOUND&&(!AC||AC.state!=='running');
-var head='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="tab'+(ALL?'':' on')+'" data-f="act">รอดำเนินการ ('+act.length+')</button><button class="tab'+(ALL?' on':'')+'" data-f="all">ทั้งหมด ('+ORDERS.length+')</button><button class="tab" data-snd="1">'+(SOUND?'🔔 เสียงเตือน: เปิด':'🔕 เสียงเตือน: ปิด')+'</button><button class="tab" data-test="1">ทดสอบเสียง</button></div>'
+var head='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="tab'+(ALL?'':' on')+'" data-f="act">รอดำเนินการ ('+act.length+')</button><button class="tab'+(ALL?' on':'')+'" data-f="all">ทั้งหมด ('+ORDERS.length+')</button><button class="tab" data-snd="1">'+(SOUND?'🔔 เสียงเตือน: เปิด':'🔕 เสียงเตือน: ปิด')+'</button><button class="tab" data-test="1">ทดสอบเสียง</button>'+(ORDERS.some(function(o){return o.status==='done'||o.status==='cancel'})?'<button class="tab" style="color:#b3261e;border-color:#b3261e" data-clr="1">🗑 ลบที่เสร็จ/ยกเลิกทั้งหมด</button>':'')+'</div>'
 +(muted?'<div class="sum" style="background:#fdeccf;cursor:pointer" data-unlock="1">🔇 เบราว์เซอร์ยังไม่อนุญาตให้เล่นเสียง — แตะที่นี่หนึ่งครั้งเพื่อเปิดเสียงเตือน</div>':'')
 +(nw?'<div class="sum" style="background:#f6dccb"><b>มีออเดอร์ใหม่ '+nw+' รายการ</b></div>':'');
-$('olist').innerHTML=head+(l.length?l.map(function(o){return '<div class="ord '+esc(o.status)+'"><h4><span>#'+o.no+' · '+esc(o.name)+'</span><span style="color:var(--cara)">'+baht(o.total)+' ฿</span></h4><div style="color:var(--mut);font-size:.8rem">'+timeStr(o.ts)+' · โทร <a href="tel:'+esc(o.phone)+'">'+esc(o.phone)+'</a> · '+esc(o.pickup||'')+'</div><div style="margin-top:6px">'+o.items.map(function(x){return esc(x.name)+' x'+x.qty}).join('<br>')+'</div>'+(o.note?'<div style="margin-top:4px;color:#8a5a2b">📝 '+esc(o.note)+'</div>':'')+'<div class="st">'+Object.keys(LAB).map(function(s){return '<button class="'+(o.status===s?'on':'')+'" data-o="'+esc(o.id)+'" data-s="'+s+'">'+LAB[s]+'</button>'}).join('')+'</div></div>'}).join(''):'<div class="empty">'+(ALL?'ยังไม่มีออเดอร์':'ไม่มีออเดอร์ที่รอดำเนินการ')+'</div>')}
+$('olist').innerHTML=head+(l.length?l.map(function(o){return '<div class="ord '+esc(o.status)+'"><h4><span>#'+o.no+' · '+esc(o.name)+'</span><span style="color:var(--cara)">'+baht(o.total)+' ฿</span></h4><div style="color:var(--mut);font-size:.8rem">'+timeStr(o.ts)+' · โทร <a href="tel:'+esc(o.phone)+'">'+esc(o.phone)+'</a></div><div style="margin-top:6px">'+o.items.map(function(x){return esc(x.name)+' x'+x.qty}).join('<br>')+'</div>'+(o.note?'<div style="margin-top:4px;color:#8a5a2b">📝 '+esc(o.note)+'</div>':'')+'<div class="st">'+Object.keys(LAB).map(function(s){return '<button class="'+(o.status===s?'on':'')+'" data-o="'+esc(o.id)+'" data-s="'+s+'">'+LAB[s]+'</button>'}).join('')+'<button style="margin-left:auto;border-color:#b3261e;color:#b3261e" data-del="'+esc(o.id)+'">🗑 ลบ</button></div></div>'}).join(''):'<div class="empty">'+(ALL?'ยังไม่มีออเดอร์':'ไม่มีออเดอร์ที่รอดำเนินการ')+'</div>')}
 function loadOrders(){fetch('/api/drink-orders',{headers:{Authorization:'Bearer '+TOKEN}}).then(function(r){if(r.status===401){TOKEN='';try{localStorage.removeItem('drk_tok')}catch(e){}showOwner();return null}return r.json()}).then(function(j){if(!j)return;ORDERS=j.orders||[];
 var ids={};ORDERS.forEach(function(o){ids[o.id]=1});
 if(SEEN){var fresh=ORDERS.filter(function(o){return o.status==='new'&&!SEEN[o.id]});if(fresh.length)alertNew(fresh.length)}
 SEEN=ids;renderOrders()}).catch(function(){})}
-document.addEventListener('click',function(e){var b=e.target.closest('button[data-o],button[data-f],button[data-snd],button[data-test],[data-unlock]');if(!b)return;audio();
+document.addEventListener('click',function(e){var b=e.target.closest('button[data-o],button[data-f],button[data-snd],button[data-test],button[data-del],button[data-clr],[data-unlock]');if(!b)return;audio();
 if(b.dataset.o){fetch('/api/drink-orders/status',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({id:b.dataset.o,status:b.dataset.s})}).then(loadOrders)}
+else if(b.dataset.del){if(confirm('ลบออเดอร์นี้ถาวรใช่ไหม?'))fetch('/api/drink-orders/delete',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({id:b.dataset.del})}).then(loadOrders)}
+else if(b.dataset.clr){if(confirm('ลบออเดอร์ที่เสร็จแล้วและที่ยกเลิกทั้งหมดถาวรใช่ไหม?'))fetch('/api/drink-orders/delete',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({done:true})}).then(loadOrders)}
 else if(b.dataset.f){ALL=b.dataset.f==='all';renderOrders()}
 else if(b.dataset.snd){SOUND=!SOUND;renderOrders()}
 else if(b.dataset.test){var s0=SOUND;SOUND=true;chime();SOUND=s0;renderOrders()}
