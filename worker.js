@@ -489,16 +489,16 @@ header h1{font-family:var(--serif);font-size:1.08rem;line-height:1.25}header sma
 .tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
 .tab{white-space:nowrap;padding:8px 18px;border-radius:99px;border:1.5px solid var(--line);background:var(--card);font-size:.84rem;font-weight:600;color:var(--ink)}
 .tab.on{background:var(--ink);border-color:var(--ink);color:#fff}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-@media(min-width:620px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-.qb{position:absolute;top:12px;right:12px;background:var(--sage);color:#fff;border-radius:99px;padding:1px 9px;font-size:.74rem;font-weight:700;z-index:1}.drk{position:relative;background:#fff;border:1.5px solid var(--line);border-radius:18px;padding:8px;display:flex;flex-direction:column;gap:6px;transition:border-color .15s,box-shadow .15s}
-.drk.in{border-color:var(--sage);box-shadow:0 0 0 3px rgba(108,111,87,.16);background:#f4f6ec}
-.pic{aspect-ratio:4/3;border-radius:12px;background:linear-gradient(135deg,#f3e3d0,#dcc0a4);display:grid;place-items:center;font-size:2.1rem;overflow:hidden}
-.pic.t{background:linear-gradient(135deg,#e9ecd9,#c3caae)}.pic img{width:100%;height:100%;object-fit:cover}
-.nm{font-family:var(--serif);font-weight:600;font-size:.88rem;line-height:1.3;padding:0 2px}
-.row{display:flex;align-items:center;justify-content:space-between;padding:0 2px 2px;min-height:34px}
-.pr{color:var(--cara);font-weight:700;font-family:var(--serif)}
-.add{background:var(--sage);color:#fff;border-radius:99px;padding:6px 16px;font-size:.8rem;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.drk{position:relative;background:#fff;border:2px solid var(--line);border-radius:20px;padding:8px 8px 10px;display:flex;flex-direction:column;gap:6px;cursor:pointer;transition:border-color .15s,box-shadow .15s,transform .1s;-webkit-user-select:none;user-select:none}
+.drk:active{transform:scale(.97)}
+.drk.in{border-color:var(--sage);box-shadow:0 0 0 3px rgba(108,111,87,.18);background:#f7f8f0}
+.rc{position:absolute;top:14px;right:14px;z-index:2;width:28px;height:28px;border-radius:50%;background:rgba(255,255,255,.92);border:2.5px solid #dccbbb;display:grid;place-items:center;font-size:.78rem;font-weight:700;color:#fff;box-shadow:0 1px 4px rgba(71,55,44,.15)}
+.drk.in .rc{background:var(--sage);border-color:var(--sage)}
+.pic{aspect-ratio:1/1;border-radius:14px;background:linear-gradient(135deg,#f3e3d0,#dcc0a4);display:grid;place-items:center;font-size:2.6rem;overflow:hidden}
+.pic.t{background:linear-gradient(135deg,#e9ecd9,#c3caae)}.pic img{width:100%;height:100%;object-fit:contain;background:#fff}
+.nm{font-family:var(--serif);font-weight:700;font-size:.9rem;line-height:1.3;padding:2px 4px 0}
+.pr{color:var(--sage-d);font-weight:700;font-family:var(--serif);font-size:1.05rem;padding:0 4px}
 .step{display:flex;align-items:center;gap:8px}.step button{width:30px;height:30px;border-radius:50%;background:var(--sage);color:#fff;font-size:1.1rem;line-height:1}
 .step button.m{background:#fff;color:var(--sage);border:1.5px solid var(--sage)}.step b{min-width:16px;text-align:center}
 .bar{position:fixed;left:0;right:0;bottom:0;background:rgba(246,238,232,.94);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:10px 16px calc(12px + env(safe-area-inset-bottom));z-index:5}
@@ -550,15 +550,15 @@ function qtyOf(id){var n=0;CART.forEach(function(l){if(l.id===id)n+=l.qty});retu
 function totals(){var n=0,t=0;CART.forEach(function(l){var d=byId(l.id);if(d){n+=l.qty;t+=l.qty*d.price}});return{n:n,t:t}}
 function cats(){var a=[];MENU.forEach(function(d){if(a.indexOf(d.cat)<0)a.push(d.cat)});return a}
 function renderTabs(){var c=cats();$('tabs').style.display=c.length>1?'flex':'none';$('tabs').innerHTML=['all'].concat(c).map(function(x){return '<button class="tab'+(CAT===x?' on':'')+'" data-c="'+esc(x)+'">'+(x==='all'?'ทั้งหมด':esc(x))+'</button>'}).join('')}
-function card(d){var q=qtyOf(d.id);var pic=d.photo?'<img src="'+esc(d.photo)+'" alt="">':emoji(d.cat);
-var act='<button class="add" data-p="'+esc(d.id)+'">'+(q?'เพิ่มอีก':'เพิ่ม')+'</button>';
-return '<div class="drk'+(q?' in':'')+'">'+(q?'<span class="qb">x'+q+'</span>':'')+'<div class="pic'+(d.cat==='ชา'?' t':'')+'">'+pic+'</div><div class="nm">'+esc(d.name)+'</div><div class="row"><span class="pr">'+baht(d.price)+' ฿</span>'+act+'</div></div>'}
+function card(d){var q=qtyOf(d.id);var pic=d.photo?'<img src="'+esc(d.photo)+'" alt="'+esc(d.name)+'" loading="lazy">':emoji(d.cat);
+return '<div class="drk'+(q?' in':'')+'" role="button" tabindex="0" data-p="'+esc(d.id)+'"><span class="rc">'+(q||'')+'</span><div class="pic'+(d.cat==='ชา'?' t':'')+'">'+pic+'</div><div class="nm">'+esc(d.name)+'</div><div class="pr">'+baht(d.price)+' ฿</div></div>'}
 function renderGrid(){var l=MENU.filter(function(d){return CAT==='all'||d.cat===CAT});$('grid').innerHTML=l.map(card).join('');$('empty').style.display=MENU.length?'none':'block';if(!MENU.length)$('empty').textContent='ยังไม่มีเมนูในขณะนี้'}
 function renderBar(){var t=totals();$('cnt').textContent=t.n?('เลือกแล้ว '+t.n+' แก้ว'):'ยังไม่ได้เลือก';$('tot').textContent=baht(t.t)+' บาท';$('goBtn').disabled=!t.n}
 function render(){renderTabs();renderGrid();renderBar()}
-document.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
+document.addEventListener('click',function(e){var b=e.target.closest('button,.drk[data-p]');if(!b)return;
 if(b.dataset.p){pick(b.dataset.p)}
 else if(b.dataset.c){CAT=b.dataset.c;render()}});
+document.addEventListener('keydown',function(e){if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('drk')){e.preventDefault();e.target.click()}});
 function swLab(v){return v===0?'ไม่หวาน 0%':'หวาน '+v+'%'}
 function swChips(cur){return [0,25,50,100].map(function(v){return '<button class="chip'+(cur===v?' on':'')+'" data-sw="'+v+'">'+swLab(v)+'</button>'}).join('')}
 function pick(id){var d=byId(id);if(!d)return;var sw=LASTSW,q=1;
