@@ -334,13 +334,11 @@ const SW_JS = `self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(clients.claim()));
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data.json(); } catch (_) {}
-  e.waitUntil(self.registration.showNotification(d.title || 'คิวใหม่', { body: d.body || '', icon: '/icon-192.png', badge: '/icon-192.png', tag: d.tag || 'newq', renotify: true, requireInteraction: !!d.url, vibrate: [300, 150, 300], data: { id: d.qid || '', url: d.url || '' } }));
+  e.waitUntil(self.registration.showNotification(d.title || 'คิวใหม่', { body: d.body || '', icon: '/icon-192.png', badge: '/icon-192.png', tag: 'newq', renotify: true, data: { id: d.qid || '' } }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const id = (e.notification.data && e.notification.data.id) || '';
-  const go = (e.notification.data && e.notification.data.url) || '';
-  if (go) { e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => { for (const c of l) { if (c.url.indexOf(go) >= 0 && 'focus' in c) return c.focus(); } return clients.openWindow(go); })); return; }
   e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => { for (const c of l) { if ('focus' in c) { c.postMessage({ type: 'openq', id }); return c.focus(); } } return clients.openWindow('/' + (id ? '?q=' + encodeURIComponent(id) : '')); }));
 });`;
 
@@ -387,251 +385,6 @@ const PAGE_HEADERS = {
   'Referrer-Policy': 'strict-origin-when-cross-origin'
 };
 
-
-// ======================================================================
-// ร้านเครื่องดื่ม (ลิงก์ที่ 3: /drinks) — แยกจากระบบจองคิวเดิม
-// เมนู/ราคาอ่านจากรายการเครื่องดื่มเดียวกับหน้าตั้งค่า, ออเดอร์เก็บใน settings คีย์ 'drinkOrders'
-// ======================================================================
-const DRINK_DEFAULTS = [['d_americano', 'อเมริกาโน่เย็น', 'กาแฟ', 50], ['d_latte', 'ลาเต้เย็น', 'กาแฟ', 60], ['d_thaitea', 'ชาไทยเย็น', 'ชา', 45], ['d_greentea', 'ชาเขียวเย็น', 'ชา', 45], ['d_matcha', 'มัทฉะลาเต้', 'ชา', 60]].map(x => ({ id: x[0], name: x[1], cat: x[2], price: x[3], hidden: false, photo: '' }));
-async function drinkMenu(db) {
-  const cfg = await cfgGet(db);
-  const src = Array.isArray(cfg.drinks) ? cfg.drinks : DRINK_DEFAULTS;
-  return {
-    shop: cfg.shop || {},
-    drinks: src.filter(d => d && d.name && !d.hidden && Number(d.price) > 0).map(d => ({ id: String(d.id), name: String(d.name), cat: String(d.cat || 'เครื่องดื่ม'), price: Number(d.price), photo: d.photo || '' }))
-  };
-}
-const MANIFEST_DRINKS = JSON.stringify({ name: 'ออเดอร์เครื่องดื่ม ส้มส้มคอฟฟี่', short_name: 'ออเดอร์เครื่องดื่ม', start_url: '/drinks/orders', scope: '/', display: 'standalone', background_color: '#f6eee8', theme_color: '#6c6f57', icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }] });
-const DRINK_STATUS = ['new', 'making', 'done', 'cancel'];
-async function drinkRoutes(env, request, p, admin) {
-  if (p === '/api/drink-menu' && request.method === 'GET') return json(await drinkMenu(env.DB));
-  if (p === '/api/drink-orders') {
-    if (request.method === 'GET') {
-      if (!admin) return json({ error: 'unauthorized' }, 401);
-      return json({ orders: (await getKey(env.DB, 'drinkOrders')) || [] });
-    }
-    if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
-    const b = await request.json().catch(() => ({}));
-    const name = String(b.name || '').trim().slice(0, 60);
-    const phone = String(b.phone || '').replace(/[^0-9]/g, '');
-    if (!name) return json({ error: 'กรุณากรอกชื่อ' }, 400);
-    if (phone.length < 9 || phone.length > 12) return json({ error: 'เบอร์โทรไม่ถูกต้อง' }, 400);
-    const menu = await drinkMenu(env.DB);
-    const byId = new Map(menu.drinks.map(d => [d.id, d]));
-    const items = [];
-    for (const it of (Array.isArray(b.items) ? b.items : []).slice(0, 20)) {
-      const d = byId.get(String(it && it.id)), qty = Math.floor(Number(it && it.qty));
-      if (!d || !(qty >= 1)) continue;
-      items.push({ id: d.id, name: d.name, price: d.price, qty: Math.min(qty, 20) });
-    }
-    if (!items.length) return json({ error: 'กรุณาเลือกเครื่องดื่มอย่างน้อย 1 รายการ' }, 400);
-    const total = items.reduce((s, x) => s + x.price * x.qty, 0);
-    const now = Date.now();
-    const list = (await getKey(env.DB, 'drinkOrders')) || [];
-    if (list.filter(o => o.phone === phone && o.status === 'new' && now - o.ts < 10 * 60000).length >= 3) return json({ error: 'สั่งบ่อยเกินไป กรุณารอสักครู่หรือโทรหาร้าน' }, 429);
-    const no = (list.reduce((m, o) => Math.max(m, o.no || 0), 0) % 999) + 1;
-    const order = { id: 'o' + now.toString(36) + Math.random().toString(36).slice(2, 5), no, ts: now, name, phone, note: String(b.note || '').trim().slice(0, 200), pickup: String(b.pickup || '').trim().slice(0, 40), items, total, status: 'new' };
-    list.unshift(order);
-    await setKey(env.DB, 'drinkOrders', list.slice(0, 300));
-    await tgText(env, '🥤 ออเดอร์เครื่องดื่มใหม่ #' + no + '\n' + items.map(x => '• ' + x.name + ' x' + x.qty).join('\n') + '\nรวม ' + total + ' บาท\nชื่อ: ' + name + ' โทร ' + phone + (order.note ? '\nหมายเหตุ: ' + order.note : ''));
-    await pushAll(env, JSON.stringify({ title: '🥤 ออเดอร์เครื่องดื่มใหม่ #' + no, body: items.map(x => x.name + ' x' + x.qty).join(', ') + ' • ' + total + ' บาท • ' + name, tag: 'drink', url: '/drinks/orders' }), new URL(request.url).origin).catch(() => {});
-    return json({ ok: true, no, total });
-  }
-  if (p === '/api/drink-orders/delete' && request.method === 'POST') {
-    if (!admin) return json({ error: 'unauthorized' }, 401);
-    const b = await request.json().catch(() => ({}));
-    const list = (await getKey(env.DB, 'drinkOrders')) || [];
-    const keep = b.done ? list.filter(o => o.status !== 'done' && o.status !== 'cancel') : list.filter(o => o.id !== b.id);
-    if (keep.length === list.length) return json({ error: 'not found' }, 404);
-    await setKey(env.DB, 'drinkOrders', keep);
-    return json({ ok: true, removed: list.length - keep.length });
-  }
-  if (p === '/api/drink-orders/status' && request.method === 'POST') {
-    if (!admin) return json({ error: 'unauthorized' }, 401);
-    const b = await request.json().catch(() => ({}));
-    if (!DRINK_STATUS.includes(b.status)) return json({ error: 'bad status' }, 400);
-    const list = (await getKey(env.DB, 'drinkOrders')) || [];
-    const o = list.find(x => x.id === b.id);
-    if (!o) return json({ error: 'not found' }, 404);
-    o.status = b.status;
-    await setKey(env.DB, 'drinkOrders', list);
-    return json({ ok: true });
-  }
-  return null;
-}
-let _drinkLogo = '';
-function drinksPage(owner) {
-  if (!_drinkLogo) { const m = HTML.match(/<img src="(data:image\/webp;base64,[A-Za-z0-9+\/=]+)"[^>]*class="brand-logo"/); _drinkLogo = m ? m[1] : ''; }
-  let h = DRINKS_HTML.replace('__LOGO__', _drinkLogo);
-  if (owner) h = h.replace('</head>', '<link rel="manifest" href="/drinks.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ออเดอร์เครื่องดื่ม"><link rel="apple-touch-icon" href="/apple-touch-icon.png"></head>').replace('<head>', '<head><script>window.OWNER_ONLY=true</script><style>#shop,#bar,#backBtn{display:none!important}#owner{display:block!important}</style>').replace('ร้านเครื่องดื่ม ส้มส้มคอฟฟี่ เขาแรต</title>', 'ออเดอร์เครื่องดื่ม ส้มส้มคอฟฟี่</title>');
-  return h;
-}
-
-const DRINKS_HTML = `<!DOCTYPE html>
-<html lang="th"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#6c6f57"><meta name="robots" content="noindex, nofollow">
-<title>ร้านเครื่องดื่ม ส้มส้มคอฟฟี่ เขาแรต</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap">
-<style>
-:root{--bg:#f6eee8;--card:#fbf6f2;--line:#e4d4c6;--ink:#47372c;--mut:#8a7565;--sage:#6c6f57;--sage-d:#575a45;--cara:#b87a43;--blush:#f1ddd2;--serif:'Noto Serif Thai','Noto Sans Thai',Georgia,serif}
-*{box-sizing:border-box;margin:0}
-body{font-family:'Noto Sans Thai',Tahoma,system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5;padding-bottom:96px;-webkit-tap-highlight-color:transparent}
-button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
-.wrap{max-width:760px;margin:0 auto;padding:0 16px}
-header{display:flex;align-items:center;gap:12px;padding:14px 0}
-header img{height:48px;width:auto;max-width:130px;object-fit:contain}
-header h1{font-family:var(--serif);font-size:1.08rem;line-height:1.25}header small{display:block;color:var(--mut);font-size:.74rem;font-weight:400;font-family:'Noto Sans Thai',sans-serif}
-.hero{border-radius:24px;padding:24px 22px;background:radial-gradient(circle at 88% 25%,#ecd2b4 0,transparent 42%),linear-gradient(120deg,#eadccf,#dcc7b4);margin-bottom:14px}
-.hero h2{font-family:var(--serif);font-size:1.45rem;line-height:1.3}.hero p{color:#6b5848;font-size:.86rem;margin-top:6px}
-.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.chips span{background:rgba(255,255,255,.7);border:1px solid rgba(108,111,87,.25);color:var(--sage-d);font-size:.74rem;font-weight:600;padding:4px 12px;border-radius:99px}
-.tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
-.tab{white-space:nowrap;padding:8px 18px;border-radius:99px;border:1.5px solid var(--line);background:var(--card);font-size:.84rem;font-weight:600;color:var(--ink)}
-.tab.on{background:var(--ink);border-color:var(--ink);color:#fff}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-@media(min-width:620px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-.drk{background:#fff;border:1.5px solid var(--line);border-radius:18px;padding:8px;display:flex;flex-direction:column;gap:6px;transition:border-color .15s,box-shadow .15s}
-.drk.in{border-color:var(--sage);box-shadow:0 0 0 3px rgba(108,111,87,.16);background:#f4f6ec}
-.pic{aspect-ratio:4/3;border-radius:12px;background:linear-gradient(135deg,#f3e3d0,#dcc0a4);display:grid;place-items:center;font-size:2.1rem;overflow:hidden}
-.pic.t{background:linear-gradient(135deg,#e9ecd9,#c3caae)}.pic img{width:100%;height:100%;object-fit:cover}
-.nm{font-family:var(--serif);font-weight:600;font-size:.88rem;line-height:1.3;padding:0 2px}
-.row{display:flex;align-items:center;justify-content:space-between;padding:0 2px 2px;min-height:34px}
-.pr{color:var(--cara);font-weight:700;font-family:var(--serif)}
-.add{background:var(--sage);color:#fff;border-radius:99px;padding:6px 16px;font-size:.8rem;font-weight:600}
-.step{display:flex;align-items:center;gap:8px}.step button{width:30px;height:30px;border-radius:50%;background:var(--sage);color:#fff;font-size:1.1rem;line-height:1}
-.step button.m{background:#fff;color:var(--sage);border:1.5px solid var(--sage)}.step b{min-width:16px;text-align:center}
-.bar{position:fixed;left:0;right:0;bottom:0;background:rgba(246,238,232,.94);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:10px 16px calc(12px + env(safe-area-inset-bottom));z-index:5}
-.bar .in{max-width:760px;margin:0 auto;display:flex;align-items:center;gap:14px}.bar .t{flex:1}.bar small{display:block;color:var(--mut);font-size:.72rem}.bar b{font-family:var(--serif);font-size:1.3rem;color:var(--cara)}
-.go{background:var(--sage);color:#fff;border-radius:99px;padding:13px 26px;font-weight:700;box-shadow:0 6px 16px rgba(87,90,69,.28)}.go:disabled{opacity:.45;box-shadow:none}
-.sheet{position:fixed;inset:0;background:rgba(40,30,24,.5);display:none;align-items:flex-end;justify-content:center;z-index:10}.sheet.on{display:flex}
-.panel{background:var(--card);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:24px 24px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom))}
-@media(min-width:620px){.sheet{align-items:center}.panel{border-radius:24px}}
-.panel h3{font-family:var(--serif);font-size:1.2rem;margin-bottom:10px}
-label{display:block;font-size:.8rem;font-weight:600;color:var(--mut);margin:12px 0 6px}
-input,textarea,select{width:100%;font:inherit;padding:12px 14px;border:1.5px solid var(--line);border-radius:14px;background:#fff;color:var(--ink)}
-input:focus,textarea:focus,select:focus{outline:0;border-color:var(--sage);box-shadow:0 0 0 3px rgba(108,111,87,.18)}
-.sum{background:#f3e8de;border-radius:16px;padding:12px 14px;margin:12px 0;font-size:.88rem}
-.sum div{display:flex;justify-content:space-between;padding:3px 0}.sum .tt{border-top:1px dashed #d8c6b4;margin-top:6px;padding-top:8px;font-weight:700}.sum .tt b{color:var(--cara);font-family:var(--serif);font-size:1.15rem}
-.err{color:#b3261e;font-size:.84rem;margin-top:8px;min-height:1.2em}
-.ghost{color:var(--mut);font-size:.8rem;text-decoration:underline;padding:10px}
-.ok{text-align:center;padding:10px 0}.ok .no{font-family:var(--serif);font-size:2.6rem;color:var(--sage);font-weight:700}
-.ord{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:12px 14px;margin-bottom:10px;font-size:.88rem}
-.ord.new{border-color:var(--cara)}.ord.done,.ord.cancel{opacity:.6}
-.ord h4{display:flex;justify-content:space-between;gap:8px;font-size:.95rem}.ord .st{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-.ord .st button{padding:5px 12px;border-radius:99px;border:1.5px solid var(--sage);color:var(--sage-d);font-size:.76rem;font-weight:600}.ord .st button.on{background:var(--sage);color:#fff}
-.empty{text-align:center;color:var(--mut);padding:30px 0}
-footer{text-align:center;padding:18px 0;color:var(--mut);font-size:.78rem}
-</style></head><body>
-<div class="wrap">
-<header><img src="__LOGO__" alt="โลโก้ร้าน"><h1>ร้านเครื่องดื่ม<small id="shopname">ส้มส้มบิวตี้ &amp; คอฟฟี่ เขาแรต</small></h1></header>
-<div id="shop">
-<section class="hero"><h2>เครื่องดื่มหอมๆ<br>สั่งล่วงหน้า รับที่ร้าน</h2><p>เลือกเมนูที่ชอบ แล้วกดสั่ง ร้านจะเตรียมให้เมื่อถึงเวลา</p><div class="chips"><span id="hrs">☕ เปิดทุกวัน</span><span>📍 เขาแรต</span><span>📶 Wi-Fi ฟรี</span></div></section>
-<div class="tabs" id="tabs"></div>
-<div class="grid" id="grid"></div>
-<div class="empty" id="empty" style="display:none">กำลังโหลดเมนู...</div>
-<footer><span id="contact"></span><br><button class="ghost" id="ownerBtn">สำหรับเจ้าของร้าน</button></footer>
-</div>
-<div id="owner" style="display:none"><div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 12px"><h2 style="font-family:var(--serif)">🥤 ออเดอร์เครื่องดื่ม</h2><button class="ghost" id="backBtn">← กลับหน้าร้าน</button></div><div id="olist"></div></div>
-</div>
-<div class="bar" id="bar"><div class="in"><div class="t"><small id="cnt">ยังไม่ได้เลือก</small><b id="tot">0 บาท</b></div><button class="go" id="goBtn" disabled>สั่งเครื่องดื่ม</button></div></div>
-<div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
-<script>
-(function(){
-var MENU=[],CART={},CAT='all',SHOP={},TOKEN='';
-function $(i){return document.getElementById(i)}
-function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-function baht(n){return Number(n).toLocaleString('th-TH')}
-function emoji(c){return c==='กาแฟ'?'☕':c==='ชา'?'🍵':'🥤'}
-function totals(){var n=0,t=0;MENU.forEach(function(d){var q=CART[d.id]||0;n+=q;t+=q*d.price});return{n:n,t:t}}
-function cats(){var a=[];MENU.forEach(function(d){if(a.indexOf(d.cat)<0)a.push(d.cat)});return a}
-function renderTabs(){var c=cats();$('tabs').style.display=c.length>1?'flex':'none';$('tabs').innerHTML=['all'].concat(c).map(function(x){return '<button class="tab'+(CAT===x?' on':'')+'" data-c="'+esc(x)+'">'+(x==='all'?'ทั้งหมด':esc(x))+'</button>'}).join('')}
-function card(d){var q=CART[d.id]||0;var pic=d.photo?'<img src="'+esc(d.photo)+'" alt="">':emoji(d.cat);
-var act=q?'<div class="step"><button class="m" data-m="'+esc(d.id)+'" aria-label="ลด">−</button><b>'+q+'</b><button data-p="'+esc(d.id)+'" aria-label="เพิ่ม">+</button></div>':'<button class="add" data-p="'+esc(d.id)+'">เพิ่ม</button>';
-return '<div class="drk'+(q?' in':'')+'"><div class="pic'+(d.cat==='ชา'?' t':'')+'">'+pic+'</div><div class="nm">'+esc(d.name)+'</div><div class="row"><span class="pr">'+baht(d.price)+' ฿</span>'+act+'</div></div>'}
-function renderGrid(){var l=MENU.filter(function(d){return CAT==='all'||d.cat===CAT});$('grid').innerHTML=l.map(card).join('');$('empty').style.display=MENU.length?'none':'block';if(!MENU.length)$('empty').textContent='ยังไม่มีเมนูในขณะนี้'}
-function renderBar(){var t=totals();$('cnt').textContent=t.n?('เลือกแล้ว '+t.n+' แก้ว'):'ยังไม่ได้เลือก';$('tot').textContent=baht(t.t)+' บาท';$('goBtn').disabled=!t.n}
-function render(){renderTabs();renderGrid();renderBar()}
-document.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
-if(b.dataset.p){CART[b.dataset.p]=Math.min(20,(CART[b.dataset.p]||0)+1);render()}
-else if(b.dataset.m){var q=(CART[b.dataset.m]||0)-1;if(q<=0)delete CART[b.dataset.m];else CART[b.dataset.m]=q;render()}
-else if(b.dataset.c){CAT=b.dataset.c;render()}});
-function openSheet(h){$('panel').innerHTML=h;$('sheet').classList.add('on')}
-function closeSheet(){$('sheet').classList.remove('on')}
-$('sheet').addEventListener('click',function(e){if(e.target===$('sheet'))closeSheet()});
-function checkout(){var t=totals();if(!t.n)return;
-var rows=MENU.filter(function(d){return CART[d.id]}).map(function(d){return '<div><span>'+esc(d.name)+' x'+CART[d.id]+'</span><span>'+baht(d.price*CART[d.id])+' ฿</span></div>'}).join('');
-var saved={};try{saved=JSON.parse(localStorage.getItem('drk_cust')||'{}')}catch(e){}
-openSheet('<h3>ยืนยันออเดอร์</h3><div class="sum">'+rows+'<div class="tt"><span>รวมทั้งหมด</span><b>'+baht(t.t)+' ฿</b></div></div>'
-+'<label>ชื่อผู้สั่ง *</label><input id="fn" maxlength="60" placeholder="กรอกชื่อ" value="'+esc(saved.name||'')+'">'
-+'<label>เบอร์โทร *</label><input id="fp" type="tel" inputmode="numeric" maxlength="14" placeholder="เช่น 0638908656" value="'+esc(saved.phone||'')+'">'
-+'<label>หมายเหตุ</label><textarea id="fo" rows="2" maxlength="200" placeholder="เช่น หวานน้อย ไม่ใส่น้ำแข็ง"></textarea>'
-+'<div class="err" id="fe"></div><div style="display:flex;gap:10px;margin-top:8px"><button class="ghost" id="fc">ยกเลิก</button><button class="go" id="fs" style="flex:1">ยืนยันสั่งเลย</button></div>');
-$('fc').onclick=closeSheet;
-$('fs').onclick=function(){var name=$('fn').value.trim(),phone=$('fp').value.trim();
-if(!name){$('fe').textContent='กรุณากรอกชื่อ';return}
-if(phone.replace(/[^0-9]/g,'').length<9){$('fe').textContent='กรุณากรอกเบอร์โทรให้ถูกต้อง';return}
-$('fs').disabled=true;$('fe').textContent='';
-var items=Object.keys(CART).map(function(k){return{id:k,qty:CART[k]}});
-fetch('/api/drink-orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,phone:phone,note:$('fo').value,items:items})})
-.then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})}).then(function(x){
-if(!x.ok){$('fe').textContent=x.j.error||'สั่งไม่สำเร็จ ลองใหม่อีกครั้ง';$('fs').disabled=false;return}
-try{localStorage.setItem('drk_cust',JSON.stringify({name:name,phone:phone}))}catch(e){}
-CART={};render();
-openSheet('<div class="ok"><div style="font-size:2.4rem">✅</div><h3>สั่งเรียบร้อยแล้ว</h3><div>หมายเลขออเดอร์</div><div class="no">#'+x.j.no+'</div><p style="color:var(--mut);font-size:.88rem">ยอดรวม '+baht(x.j.total)+' บาท · ชำระที่ร้านตอนรับเครื่องดื่ม</p><button class="go" id="fd" style="margin-top:14px;width:100%">ปิด</button></div>');
-$('fd').onclick=closeSheet}).catch(function(){$('fe').textContent='เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง';$('fs').disabled=false})}}
-$('goBtn').onclick=checkout;
-fetch('/api/drink-menu').then(function(r){return r.json()}).then(function(j){MENU=j.drinks||[];SHOP=j.shop||{};
-if(SHOP.shopName)$('shopname').textContent=SHOP.shopName;if(SHOP.hours)$('hrs').textContent='☕ เปิด '+SHOP.hours;
-if(SHOP.phone)$('contact').textContent='โทรสอบถาม '+SHOP.phone;render()}).catch(function(){$('empty').textContent='โหลดเมนูไม่สำเร็จ ลองรีเฟรชหน้า'});
-/* ---- มุมเจ้าของร้าน ---- */
-var PUSH='',LAB={new:'ใหม่',cancel:'ยกเลิก'},timer=0,SEEN=null,ALL=false,SOUND=true,AC=null,ALERTING=0,ORDERS=[];
-function timeStr(ts){var d=new Date(ts);return d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})+' น.'}
-function audio(){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state!=='running')AC.resume()}catch(e){}return AC}
-function beep(f,t,d){try{var o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=f;o.connect(g);g.connect(AC.destination);g.gain.setValueAtTime(0.0001,AC.currentTime+t);g.gain.exponentialRampToValueAtTime(0.5,AC.currentTime+t+0.02);g.gain.exponentialRampToValueAtTime(0.0001,AC.currentTime+t+d);o.start(AC.currentTime+t);o.stop(AC.currentTime+t+d+0.05)}catch(e){}}
-function chime(){if(!SOUND||!audio()||AC.state!=='running')return;for(var i=0;i<3;i++){beep(880,i*0.9,0.28);beep(1175,i*0.9+0.3,0.4)}}
-function alertNew(n){chime();try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(e){}
-var base='ออเดอร์เครื่องดื่ม',on=true;clearInterval(ALERTING);var k=0;ALERTING=setInterval(function(){document.title=(on?'🔔 ออเดอร์ใหม่ '+n+' รายการ!':base);on=!on;if(++k>12){clearInterval(ALERTING);document.title=base}},900)}
-function u8(b){var p='='.repeat((4-b.length%4)%4),r=(b+p).replace(/-/g,'+').replace(/_/g,'/'),raw=atob(r),o=new Uint8Array(raw.length);for(var i=0;i<raw.length;i++)o[i]=raw.charCodeAt(i);return o}
-function pushInit(){var sup=('serviceWorker' in navigator)&&('PushManager' in window)&&window.Notification;
-if(!sup){PUSH=/iPhone|iPad/.test(navigator.userAgent)?'ios':'';renderOrders();return}
-navigator.serviceWorker.register('/sw.js').then(function(){return navigator.serviceWorker.ready}).then(function(reg){return reg.pushManager.getSubscription().then(function(sub){PUSH=(sub&&Notification.permission==='granted')?'on':'off';if(PUSH==='on')registerSub(sub);renderOrders()})}).catch(function(){})}
-function registerSub(sub){fetch('/api/push-sub',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({sub:sub.toJSON()})}).catch(function(){})}
-function enablePush(){Notification.requestPermission().then(function(p){if(p!=='granted'){alert('ต้องกดอนุญาตการแจ้งเตือนก่อน');return}
-return navigator.serviceWorker.ready.then(function(reg){return fetch('/api/push-key').then(function(r){return r.json()}).then(function(k){return reg.pushManager.getSubscription().then(function(s){return s||reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(k.key)})})})}).then(function(sub){return fetch('/api/push-sub',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({sub:sub.toJSON()})})}).then(function(r){if(!r.ok)throw 0;PUSH='on';renderOrders()})}).catch(function(){alert('เปิดแจ้งเตือนไม่สำเร็จ ลองใหม่อีกครั้ง')})}
-function wake(){try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(function(){})}catch(e){}}
-function renderOrders(){var act=ORDERS.filter(function(o){return o.status==='new'||o.status==='making'}),nw=ORDERS.filter(function(o){return o.status==='new'}).length;
-var l=ALL?ORDERS:act;
-var muted=SOUND&&(!AC||AC.state!=='running');
-var head='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="tab'+(ALL?'':' on')+'" data-f="act">รอดำเนินการ ('+act.length+')</button><button class="tab'+(ALL?' on':'')+'" data-f="all">ทั้งหมด ('+ORDERS.length+')</button><button class="tab" data-snd="1">'+(SOUND?'🔔 เสียงเตือน: เปิด':'🔕 เสียงเตือน: ปิด')+'</button><button class="tab" data-test="1">ทดสอบเสียง</button>'+(ORDERS.some(function(o){return o.status==='done'||o.status==='cancel'})?'<button class="tab" style="color:#b3261e;border-color:#b3261e" data-clr="1">🗑 ลบที่เสร็จ/ยกเลิกทั้งหมด</button>':'')+'</div>'
-+(PUSH==='off'?'<div class="sum" style="background:#fdeccf;cursor:pointer" data-push="1">📲 แตะที่นี่เพื่อ<b>เปิดแจ้งเตือนมือถือ</b> — จะเด้งเตือนแม้ปิดหน้านี้หรือล็อกจอ</div>':PUSH==='ios'?'<div class="sum" style="background:#fdeccf">📲 iPhone: กดปุ่มแชร์ → <b>เพิ่มลงหน้าจอโฮม</b> แล้วเปิดจากไอคอนนั้น จึงจะเปิดแจ้งเตือนได้</div>':PUSH==='on'?'<div class="sum" style="background:#e6efd9">✅ เปิดแจ้งเตือนมือถือแล้ว</div>':'')
-+(muted?'<div class="sum" style="background:#fdeccf;cursor:pointer" data-unlock="1">🔇 เบราว์เซอร์ยังไม่อนุญาตให้เล่นเสียง — แตะที่นี่หนึ่งครั้งเพื่อเปิดเสียงเตือน</div>':'')
-+(nw?'<div class="sum" style="background:#f6dccb"><b>มีออเดอร์ใหม่ '+nw+' รายการ</b></div>':'');
-$('olist').innerHTML=head+(l.length?l.map(function(o){return '<div class="ord '+esc(o.status)+'"><h4><span>#'+o.no+' · '+esc(o.name)+'</span><span style="color:var(--cara)">'+baht(o.total)+' ฿</span></h4><div style="color:var(--mut);font-size:.8rem">'+timeStr(o.ts)+' · โทร <a href="tel:'+esc(o.phone)+'">'+esc(o.phone)+'</a></div><div style="margin-top:6px">'+o.items.map(function(x){return esc(x.name)+' x'+x.qty}).join('<br>')+'</div>'+(o.note?'<div style="margin-top:4px;color:#8a5a2b">📝 '+esc(o.note)+'</div>':'')+'<div class="st">'+Object.keys(LAB).map(function(s){return '<button class="'+(o.status===s?'on':'')+'" data-o="'+esc(o.id)+'" data-s="'+s+'">'+LAB[s]+'</button>'}).join('')+'<button style="margin-left:auto;border-color:#b3261e;color:#b3261e" data-del="'+esc(o.id)+'">🗑 ลบ</button></div></div>'}).join(''):'<div class="empty">'+(ALL?'ยังไม่มีออเดอร์':'ไม่มีออเดอร์ที่รอดำเนินการ')+'</div>')}
-function loadOrders(){fetch('/api/drink-orders',{headers:{Authorization:'Bearer '+TOKEN}}).then(function(r){if(r.status===401){TOKEN='';try{localStorage.removeItem('drk_tok')}catch(e){}showOwner();return null}return r.json()}).then(function(j){if(!j)return;ORDERS=j.orders||[];
-var ids={};ORDERS.forEach(function(o){ids[o.id]=1});
-if(SEEN){var fresh=ORDERS.filter(function(o){return o.status==='new'&&!SEEN[o.id]});if(fresh.length)alertNew(fresh.length)}
-SEEN=ids;renderOrders()}).catch(function(){})}
-document.addEventListener('click',function(e){var b=e.target.closest('button[data-o],button[data-f],button[data-snd],button[data-test],button[data-del],button[data-clr],[data-unlock],[data-push]');if(!b)return;audio();
-if(b.dataset.o){fetch('/api/drink-orders/status',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({id:b.dataset.o,status:b.dataset.s})}).then(loadOrders)}
-else if(b.dataset.del){if(confirm('ลบออเดอร์นี้ถาวรใช่ไหม?'))fetch('/api/drink-orders/delete',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({id:b.dataset.del})}).then(loadOrders)}
-else if(b.dataset.clr){if(confirm('ลบออเดอร์ที่เสร็จแล้วและที่ยกเลิกทั้งหมดถาวรใช่ไหม?'))fetch('/api/drink-orders/delete',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({done:true})}).then(loadOrders)}
-else if(b.dataset.f){ALL=b.dataset.f==='all';renderOrders()}
-else if(b.dataset.snd){SOUND=!SOUND;renderOrders()}
-else if(b.dataset.test){var s0=SOUND;SOUND=true;chime();SOUND=s0;renderOrders()}
-else if(b.dataset.push){enablePush()}
-else if(b.dataset.unlock){renderOrders()}});
-function showOwner(){clearInterval(timer);
-if(!TOKEN){try{var sv=JSON.parse(localStorage.getItem('drk_tok')||'null');if(sv&&sv.exp>Date.now())TOKEN=sv.t}catch(e){}}
-if(!TOKEN){openSheet('<h3>สำหรับเจ้าของร้าน</h3><label>รหัสผ่านผู้ดูแล</label><input id="pw" type="password" autocomplete="current-password"><div class="err" id="pe"></div><div style="display:flex;gap:10px;margin-top:8px">'+(window.OWNER_ONLY?'':'<button class="ghost" id="pc">ยกเลิก</button>')+'<button class="go" id="pg" style="flex:1">เข้าสู่ระบบ</button></div>');
-if($('pc'))$('pc').onclick=closeSheet;
-var go=function(){audio();fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})}).then(function(x){if(!x.ok){$('pe').textContent=x.j.error||'เข้าสู่ระบบไม่สำเร็จ';return}TOKEN=x.j.token;try{localStorage.setItem('drk_tok',JSON.stringify({t:TOKEN,exp:Date.now()+11*3600*1000}))}catch(e){}closeSheet();showOwner()})};
-$('pg').onclick=go;$('pw').onkeydown=function(e){if(e.key==='Enter')go()};return}
-closeSheet();$('shop').style.display='none';$('bar').style.display='none';$('owner').style.display='block';SEEN=null;wake();pushInit();loadOrders();timer=setInterval(loadOrders,8000)}
-$('ownerBtn').onclick=showOwner;
-$('backBtn').onclick=function(){clearInterval(timer);$('owner').style.display='none';$('shop').style.display='block';$('bar').style.display='block'};
-if(window.OWNER_ONLY)showOwner();
-})();
-</script></body></html>`;
 
 // ======================================================================
 // Router หลัก (fetch handler)
@@ -710,8 +463,6 @@ export default {
           await env.DB.prepare("INSERT INTO settings (k,v) VALUES ('config',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(JSON.stringify(cfg)).run();
           return json(cfg);
         }
-        const dr = await drinkRoutes(env, request, p, admin);
-        if (dr) return dr;
         if (p === '/api/queues') {
           if (request.method === 'GET') return await handleGet(env, admin);
           if (request.method === 'POST') return await handlePost(env, request, admin);
@@ -723,9 +474,6 @@ export default {
     }
     if (p === '/sw.js') return new Response(SW_JS, { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' } });
     if (p === '/book.webmanifest') return new Response(MANIFEST_BOOK, { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8' } });
-    if (p === '/drinks.webmanifest') return new Response(MANIFEST_DRINKS, { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8' } });
-    if (p === '/drinks' || p === '/drinks/') return new Response(request.method === 'HEAD' ? null : drinksPage(), { headers: PAGE_HEADERS });
-    if (p === '/drinks/orders' || p === '/drinks/orders/') return new Response(request.method === 'HEAD' ? null : drinksPage(true), { headers: PAGE_HEADERS });
     if (p === '/book' || p === '/book/') return new Response(request.method === 'HEAD' ? null : bookPage(), { headers: PAGE_HEADERS });
     const ic = ICONS[p === '/favicon.ico' ? '/icon-192.png' : p];
     if (ic) return new Response(Uint8Array.from(atob(ic), c => c.charCodeAt(0)), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
@@ -3852,31 +3600,34 @@ body.is-admin #header-install-btn{display:none}
 #view-customer .summary-box{background:#f3e8de;border-color:#e4d4c6;border-radius:18px}
 #view-customer .summary-total{border-top-color:#d8c6b4}
 #view-customer .shop-contact-card{background:#f1ddd2;border-color:#e4d4c6;border-radius:22px}
-/* การ์ดบริการ/เครื่องดื่มขนาดกะทัดรัด */
-#view-customer #cust-services-grid{gap:8px}
-#view-customer #cust-services-grid .svc-card:not(.combo){padding:7px 7px 8px;gap:4px;border-radius:15px}
-#view-customer #cust-services-grid .svc-card:not(.combo) .svc-pic,#view-customer #cust-services-grid .svc-card:not(.combo) .svc-ico{aspect-ratio:16/9;border-radius:10px;font-size:1.35rem}
-#view-customer #cust-services-grid .svc-card:not(.combo) .svc-name{font-size:.8rem;line-height:1.25}
-#view-customer #cust-services-grid .svc-card:not(.combo) .svc-meta{font-size:.68rem}
-#view-customer #cust-services-grid .svc-card:not(.combo) .svc-price{font-size:.88rem}
-#view-customer #cust-services-grid .svc-check{width:19px;height:19px;font-size:.7rem;top:11px;right:11px}
-#view-customer #cust-services-grid .svc-card.combo{padding:0}
-#view-customer #cust-services-grid .svc-card.combo .svc-pics{padding:8px 2px 8px 10px}
-#view-customer #cust-services-grid .svc-card.combo .svc-pics .svc-pic{flex-basis:60px;width:60px}
-#view-customer #cust-services-grid .svc-card.combo>.svc-pic{flex-basis:68px;width:68px;margin:8px 0 8px 10px}
-#view-customer #cust-services-grid .svc-card:not(.combo) .svc-body{padding:7px 6px 4px;gap:4px 6px;border-top:0}
-#view-customer #cust-services-grid .svc-card:not(.combo) .svc-name{min-height:0;font-size:.82rem}
-#view-customer #cust-services-grid .svc-card:not(.combo) .svc-meta{font-size:.66rem;padding:2px 7px}
-#view-customer #cust-services-grid .svc-card:not(.combo) .svc-price{font-size:.9rem}
-#view-customer #cust-services-grid .svc-card:not(.combo) .svc-pic,#view-customer #cust-services-grid .svc-card:not(.combo) .svc-ico{aspect-ratio:2/1}
-#view-customer .drk-cards{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:7px}
-#view-customer .drk-card{padding:6px;gap:3px;border-radius:14px}
-#view-customer .drk-img{aspect-ratio:4/3;font-size:1.4rem;border-radius:9px}
-#view-customer .drk-name{font-size:.76rem}
-#view-customer .drk-price{font-size:.8rem}
-#view-customer .drk-card .svc-check{width:18px;height:18px;font-size:.65rem;top:10px;right:10px}
 #view-customer .ccal-d.sel{background:#6c6f57;border-color:#575a45;box-shadow:0 6px 14px rgba(87,90,69,.35)}
 #view-customer .ccal-d.closed.sel{background:#47372c;border-color:#47372c}
+</style>
+<style id="card-compact">
+#cust-services-grid{gap:8px}
+#cust-services-grid .svc-card:not(.combo) .svc-pic,#cust-services-grid .svc-card:not(.combo) .svc-ico{aspect-ratio:1/1}
+#cust-services-grid .svc-card:not(.combo) .svc-ico{font-size:2.3rem}
+#cust-services-grid .svc-card:not(.combo) .svc-body{gap:4px 6px;padding:8px 10px 10px}
+#cust-services-grid .svc-card:not(.combo) .svc-name{min-height:2.4em;font-size:.86rem}
+#cust-services-grid .svc-card:not(.combo) .svc-meta{font-size:.66rem;padding:2px 8px}
+#cust-services-grid .svc-card:not(.combo) .svc-price{font-size:1rem}
+#cust-services-grid .svc-card:not(.combo) .svc-check{top:6px;right:6px;width:20px;height:20px}
+#cust-services-grid .svc-card .svc-badge{top:6px;left:6px;font-size:.58rem;padding:2px 7px}
+#cust-services-grid .svc-card.combo .svc-pics{padding:10px 4px 10px 10px}
+#cust-services-grid .svc-card.combo .svc-pics .svc-pic{flex-basis:68px;width:68px}
+#cust-services-grid .svc-card.combo .svc-plus{left:calc(10px + 68px - 8px - 14px);width:24px;height:24px}
+#cust-services-grid .svc-card.combo .svc-body{padding:10px 34px 10px 8px;gap:4px 6px}
+#cust-services-grid .svc-card.combo .svc-name{font-size:.94rem}
+#cust-services-grid .svc-card.combo .svc-price{font-size:1.08rem}
+@media(min-width:600px){#cust-services-grid .svc-card.combo .svc-pics .svc-pic{flex-basis:92px;width:92px}#cust-services-grid .svc-card.combo .svc-plus{left:calc(10px + 92px - 8px - 14px)}}
+#cust-drink-cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+@media(min-width:640px){#cust-drink-cards{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}}
+#cust-drink-cards .drk-card{padding:6px;gap:4px;border-radius:14px}
+#cust-drink-cards .drk-card.none{padding:8px 10px}
+#cust-drink-cards .drk-img{border-radius:9px;font-size:1.6rem}
+#cust-drink-cards .drk-name{font-size:.76rem}#cust-drink-cards .drk-price{font-size:.8rem}
+#cust-drink-cards .drk-card .svc-check{top:10px;right:10px;width:20px;height:20px}
+#cust-drink-cards .drk-card.none .svc-check{top:auto;right:auto}
 </style>
 </head>
 <body>
