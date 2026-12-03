@@ -422,8 +422,8 @@ async function drinkRoutes(env, request, p, admin) {
     for (const it of (Array.isArray(b.items) ? b.items : []).slice(0, 20)) {
       const d = byId.get(String(it && it.id)), qty = Math.floor(Number(it && it.qty));
       if (!d || !(qty >= 1)) continue;
-      const sw = Math.floor(Number(it && it.sweet));
-      items.push({ id: d.id, name: d.name, price: d.price, qty: Math.min(qty, 20), sweet: [25, 50, 100].includes(sw) ? sw : 0 });
+      const sw = (it && it.sweet != null && it.sweet !== '') ? Math.floor(Number(it.sweet)) : -1;
+      items.push({ id: d.id, name: d.name, price: d.price, qty: Math.min(qty, 20), sweet: [0, 25, 50, 100].includes(sw) ? sw : null });
     }
     if (!items.length) return json({ error: 'กรุณาเลือกเครื่องดื่มอย่างน้อย 1 รายการ' }, 400);
     const total = items.reduce((s, x) => s + x.price * x.qty, 0);
@@ -434,8 +434,8 @@ async function drinkRoutes(env, request, p, admin) {
     const order = { id: 'o' + now.toString(36) + Math.random().toString(36).slice(2, 5), no, ts: now, name, phone, note: String(b.note || '').trim().slice(0, 200), pickup: String(b.pickup || '').trim().slice(0, 40), items, total, status: 'new' };
     list.unshift(order);
     await setKey(env.DB, 'drinkOrders', list.slice(0, 300));
-    await tgText(env, '🥤 ออเดอร์เครื่องดื่มใหม่ #' + no + '\n' + items.map(x => '• ' + x.name + (x.sweet ? ' (หวาน ' + x.sweet + '%)' : '') + ' x' + x.qty).join('\n') + '\nรวม ' + total + ' บาท\nชื่อ: ' + name + ' โทร ' + phone + (order.note ? '\nหมายเหตุ: ' + order.note : ''));
-    await pushAll(env, JSON.stringify({ title: '🥤 ออเดอร์เครื่องดื่มใหม่ #' + no, body: items.map(x => x.name + (x.sweet ? ' หวาน' + x.sweet + '%' : '') + ' x' + x.qty).join(', ') + ' • ' + total + ' บาท • ' + name, tag: 'drink', url: '/drinks/orders' }), new URL(request.url).origin).catch(() => {});
+    await tgText(env, '🥤 ออเดอร์เครื่องดื่มใหม่ #' + no + '\n' + items.map(x => '• ' + x.name + (x.sweet != null ? ' (' + (x.sweet === 0 ? 'ไม่หวาน 0%' : 'หวาน ' + x.sweet + '%') + ')' : '') + ' x' + x.qty).join('\n') + '\nรวม ' + total + ' บาท\nชื่อ: ' + name + ' โทร ' + phone + (order.note ? '\nหมายเหตุ: ' + order.note : ''));
+    await pushAll(env, JSON.stringify({ title: '🥤 ออเดอร์เครื่องดื่มใหม่ #' + no, body: items.map(x => x.name + (x.sweet != null ? (x.sweet === 0 ? ' ไม่หวาน' : ' หวาน' + x.sweet + '%') : '') + ' x' + x.qty).join(', ') + ' • ' + total + ' บาท • ' + name, tag: 'drink', url: '/drinks/orders' }), new URL(request.url).origin).catch(() => {});
     return json({ ok: true, no, total });
   }
   if (p === '/api/drink-orders/delete' && request.method === 'POST') {
@@ -559,7 +559,8 @@ function render(){renderTabs();renderGrid();renderBar()}
 document.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
 if(b.dataset.p){pick(b.dataset.p)}
 else if(b.dataset.c){CAT=b.dataset.c;render()}});
-function swChips(cur){return [25,50,100].map(function(v){return '<button class="chip'+(cur===v?' on':'')+'" data-sw="'+v+'">หวาน '+v+'%</button>'}).join('')}
+function swLab(v){return v===0?'ไม่หวาน 0%':'หวาน '+v+'%'}
+function swChips(cur){return [0,25,50,100].map(function(v){return '<button class="chip'+(cur===v?' on':'')+'" data-sw="'+v+'">'+swLab(v)+'</button>'}).join('')}
 function pick(id){var d=byId(id);if(!d)return;var sw=LASTSW,q=1;
 function draw(){openSheet('<h3>'+esc(d.name)+'</h3><div style="color:var(--cara);font-weight:700;margin-bottom:6px">'+baht(d.price)+' ฿</div><label>ระดับความหวาน</label><div class="chips2" id="swc">'+swChips(sw)+'</div><label>จำนวน</label><div class="step" style="gap:16px"><button class="m" id="qm" aria-label="ลด">−</button><b id="qn" style="font-size:1.2rem">'+q+'</b><button id="qp" aria-label="เพิ่ม">+</button></div><div style="display:flex;gap:10px;margin-top:18px"><button class="ghost" id="pcx">ยกเลิก</button><button class="go" id="pad" style="flex:1">เพิ่มลงตะกร้า · '+baht(d.price*q)+' ฿</button></div>');
 $('swc').onclick=function(e){var c=e.target.closest('[data-sw]');if(c){sw=+c.dataset.sw;draw()}};
@@ -570,7 +571,7 @@ function openSheet(h){$('panel').innerHTML=h;$('sheet').classList.add('on')}
 function closeSheet(){$('sheet').classList.remove('on')}
 $('sheet').addEventListener('click',function(e){if(e.target===$('sheet'))closeSheet()});
 function checkout(){var t=totals();if(!t.n){closeSheet();return}
-var rows=CART.map(function(l,i){var d=byId(l.id);return '<div class="ln"><span>'+esc(d.name)+'<small>หวาน '+l.sw+'% · '+baht(d.price*l.qty)+' ฿</small></span><span class="step"><button class="m" data-lm="'+i+'" aria-label="ลด">−</button><b>'+l.qty+'</b><button data-lp="'+i+'" aria-label="เพิ่ม">+</button></span></div>'}).join('');
+var rows=CART.map(function(l,i){var d=byId(l.id);return '<div class="ln"><span>'+esc(d.name)+'<small>'+swLab(l.sw)+' · '+baht(d.price*l.qty)+' ฿</small></span><span class="step"><button class="m" data-lm="'+i+'" aria-label="ลด">−</button><b>'+l.qty+'</b><button data-lp="'+i+'" aria-label="เพิ่ม">+</button></span></div>'}).join('');
 var saved={};try{saved=JSON.parse(localStorage.getItem('drk_cust')||'{}')}catch(e){}
 openSheet('<h3>ยืนยันออเดอร์</h3><div class="sum">'+rows+'<div class="tt"><span>รวมทั้งหมด</span><b>'+baht(t.t)+' ฿</b></div></div>'
 +'<label>ชื่อผู้สั่ง *</label><input id="fn" maxlength="60" placeholder="กรอกชื่อ" value="'+esc(saved.name||'')+'">'
@@ -620,7 +621,7 @@ var head='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><b
 +(PUSH==='off'?'<div class="sum" style="background:#fdeccf;cursor:pointer" data-push="1">📲 แตะที่นี่เพื่อ<b>เปิดแจ้งเตือนมือถือ</b> — จะเด้งเตือนแม้ปิดหน้านี้หรือล็อกจอ</div>':PUSH==='ios'?'<div class="sum" style="background:#fdeccf">📲 iPhone: กดปุ่มแชร์ → <b>เพิ่มลงหน้าจอโฮม</b> แล้วเปิดจากไอคอนนั้น จึงจะเปิดแจ้งเตือนได้</div>':PUSH==='on'?'<div class="sum" style="background:#e6efd9">✅ เปิดแจ้งเตือนมือถือแล้ว</div>':'')
 +(muted?'<div class="sum" style="background:#fdeccf;cursor:pointer" data-unlock="1">🔇 เบราว์เซอร์ยังไม่อนุญาตให้เล่นเสียง — แตะที่นี่หนึ่งครั้งเพื่อเปิดเสียงเตือน</div>':'')
 +(nw?'<div class="sum" style="background:#f6dccb"><b>มีออเดอร์ใหม่ '+nw+' รายการ</b></div>':'');
-$('olist').innerHTML=head+(l.length?l.map(function(o){return '<div class="ord '+esc(o.status)+'"><h4><span>#'+o.no+' · '+esc(o.name)+'</span><span style="color:var(--cara)">'+baht(o.total)+' ฿</span></h4><div style="color:var(--mut);font-size:.8rem">'+timeStr(o.ts)+' · โทร <a href="tel:'+esc(o.phone)+'">'+esc(o.phone)+'</a></div><div style="margin-top:6px">'+o.items.map(function(x){return esc(x.name)+(x.sweet?' <span style="color:var(--cara);font-weight:600">(หวาน '+x.sweet+'%)</span>':'')+' x'+x.qty}).join('<br>')+'</div>'+(o.note?'<div style="margin-top:4px;color:#8a5a2b">📝 '+esc(o.note)+'</div>':'')+'<div class="st">'+Object.keys(LAB).map(function(s){return '<button class="'+(o.status===s?'on':'')+'" data-o="'+esc(o.id)+'" data-s="'+s+'">'+LAB[s]+'</button>'}).join('')+'<button style="margin-left:auto;border-color:#b3261e;color:#b3261e" data-del="'+esc(o.id)+'">🗑 ลบ</button></div></div>'}).join(''):'<div class="empty">'+(ALL?'ยังไม่มีออเดอร์':'ไม่มีออเดอร์ที่รอดำเนินการ')+'</div>')}
+$('olist').innerHTML=head+(l.length?l.map(function(o){return '<div class="ord '+esc(o.status)+'"><h4><span>#'+o.no+' · '+esc(o.name)+'</span><span style="color:var(--cara)">'+baht(o.total)+' ฿</span></h4><div style="color:var(--mut);font-size:.8rem">'+timeStr(o.ts)+' · โทร <a href="tel:'+esc(o.phone)+'">'+esc(o.phone)+'</a></div><div style="margin-top:6px">'+o.items.map(function(x){return esc(x.name)+(x.sweet!=null?' <span style="color:var(--cara);font-weight:600">('+(x.sweet===0?'ไม่หวาน 0%':'หวาน '+x.sweet+'%')+')</span>':'')+' x'+x.qty}).join('<br>')+'</div>'+(o.note?'<div style="margin-top:4px;color:#8a5a2b">📝 '+esc(o.note)+'</div>':'')+'<div class="st">'+Object.keys(LAB).map(function(s){return '<button class="'+(o.status===s?'on':'')+'" data-o="'+esc(o.id)+'" data-s="'+s+'">'+LAB[s]+'</button>'}).join('')+'<button style="margin-left:auto;border-color:#b3261e;color:#b3261e" data-del="'+esc(o.id)+'">🗑 ลบ</button></div></div>'}).join(''):'<div class="empty">'+(ALL?'ยังไม่มีออเดอร์':'ไม่มีออเดอร์ที่รอดำเนินการ')+'</div>')}
 function loadOrders(){fetch('/api/drink-orders',{headers:{Authorization:'Bearer '+TOKEN}}).then(function(r){if(r.status===401){TOKEN='';try{localStorage.removeItem('drk_tok')}catch(e){}showOwner();return null}return r.json()}).then(function(j){if(!j)return;ORDERS=j.orders||[];
 var ids={};ORDERS.forEach(function(o){ids[o.id]=1});
 if(SEEN){var fresh=ORDERS.filter(function(o){return o.status==='new'&&!SEEN[o.id]});if(fresh.length)alertNew(fresh.length)}
