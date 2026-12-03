@@ -334,11 +334,13 @@ const SW_JS = `self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(clients.claim()));
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data.json(); } catch (_) {}
-  e.waitUntil(self.registration.showNotification(d.title || 'คิวใหม่', { body: d.body || '', icon: '/icon-192.png', badge: '/icon-192.png', tag: 'newq', renotify: true, data: { id: d.qid || '' } }));
+  e.waitUntil(self.registration.showNotification(d.title || 'คิวใหม่', { body: d.body || '', icon: '/icon-192.png', badge: '/icon-192.png', tag: d.tag || 'newq', renotify: true, requireInteraction: !!d.url, vibrate: [300, 150, 300], data: { id: d.qid || '', url: d.url || '' } }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const id = (e.notification.data && e.notification.data.id) || '';
+  const go = (e.notification.data && e.notification.data.url) || '';
+  if (go) { e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => { for (const c of l) { if (c.url.indexOf(go) >= 0 && 'focus' in c) return c.focus(); } return clients.openWindow(go); })); return; }
   e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => { for (const c of l) { if ('focus' in c) { c.postMessage({ type: 'openq', id }); return c.focus(); } } return clients.openWindow('/' + (id ? '?q=' + encodeURIComponent(id) : '')); }));
 });`;
 
@@ -399,6 +401,7 @@ async function drinkMenu(db) {
     drinks: src.filter(d => d && d.name && !d.hidden && Number(d.price) > 0).map(d => ({ id: String(d.id), name: String(d.name), cat: String(d.cat || 'เครื่องดื่ม'), price: Number(d.price), photo: d.photo || '' }))
   };
 }
+const MANIFEST_DRINKS = JSON.stringify({ name: 'ออเดอร์เครื่องดื่ม ส้มส้มคอฟฟี่', short_name: 'ออเดอร์เครื่องดื่ม', start_url: '/drinks/orders', scope: '/', display: 'standalone', background_color: '#f6eee8', theme_color: '#6c6f57', icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }] });
 const DRINK_STATUS = ['new', 'making', 'done', 'cancel'];
 async function drinkRoutes(env, request, p, admin) {
   if (p === '/api/drink-menu' && request.method === 'GET') return json(await drinkMenu(env.DB));
@@ -431,6 +434,7 @@ async function drinkRoutes(env, request, p, admin) {
     list.unshift(order);
     await setKey(env.DB, 'drinkOrders', list.slice(0, 300));
     await tgText(env, '🥤 ออเดอร์เครื่องดื่มใหม่ #' + no + '\n' + items.map(x => '• ' + x.name + ' x' + x.qty).join('\n') + '\nรวม ' + total + ' บาท\nชื่อ: ' + name + ' โทร ' + phone + (order.note ? '\nหมายเหตุ: ' + order.note : ''));
+    await pushAll(env, JSON.stringify({ title: '🥤 ออเดอร์เครื่องดื่มใหม่ #' + no, body: items.map(x => x.name + ' x' + x.qty).join(', ') + ' • ' + total + ' บาท • ' + name, tag: 'drink', url: '/drinks/orders' }), new URL(request.url).origin).catch(() => {});
     return json({ ok: true, no, total });
   }
   if (p === '/api/drink-orders/delete' && request.method === 'POST') {
@@ -459,7 +463,7 @@ let _drinkLogo = '';
 function drinksPage(owner) {
   if (!_drinkLogo) { const m = HTML.match(/<img src="(data:image\/webp;base64,[A-Za-z0-9+\/=]+)"[^>]*class="brand-logo"/); _drinkLogo = m ? m[1] : ''; }
   let h = DRINKS_HTML.replace('__LOGO__', _drinkLogo);
-  if (owner) h = h.replace('<head>', '<head><script>window.OWNER_ONLY=true</script><style>#shop,#bar,#backBtn{display:none!important}#owner{display:block!important}</style>').replace('ร้านเครื่องดื่ม ส้มส้มคอฟฟี่ เขาแรต</title>', 'ออเดอร์เครื่องดื่ม ส้มส้มคอฟฟี่</title>');
+  if (owner) h = h.replace('</head>', '<link rel="manifest" href="/drinks.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ออเดอร์เครื่องดื่ม"><link rel="apple-touch-icon" href="/apple-touch-icon.png"></head>').replace('<head>', '<head><script>window.OWNER_ONLY=true</script><style>#shop,#bar,#backBtn{display:none!important}#owner{display:block!important}</style>').replace('ร้านเครื่องดื่ม ส้มส้มคอฟฟี่ เขาแรต</title>', 'ออเดอร์เครื่องดื่ม ส้มส้มคอฟฟี่</title>');
   return h;
 }
 
@@ -580,18 +584,26 @@ fetch('/api/drink-menu').then(function(r){return r.json()}).then(function(j){MEN
 if(SHOP.shopName)$('shopname').textContent=SHOP.shopName;if(SHOP.hours)$('hrs').textContent='☕ เปิด '+SHOP.hours;
 if(SHOP.phone)$('contact').textContent='โทรสอบถาม '+SHOP.phone;render()}).catch(function(){$('empty').textContent='โหลดเมนูไม่สำเร็จ ลองรีเฟรชหน้า'});
 /* ---- มุมเจ้าของร้าน ---- */
-var LAB={new:'ใหม่',cancel:'ยกเลิก'},timer=0,SEEN=null,ALL=false,SOUND=true,AC=null,ALERTING=0,ORDERS=[];
+var PUSH='',LAB={new:'ใหม่',cancel:'ยกเลิก'},timer=0,SEEN=null,ALL=false,SOUND=true,AC=null,ALERTING=0,ORDERS=[];
 function timeStr(ts){var d=new Date(ts);return d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})+' น.'}
 function audio(){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state!=='running')AC.resume()}catch(e){}return AC}
 function beep(f,t,d){try{var o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=f;o.connect(g);g.connect(AC.destination);g.gain.setValueAtTime(0.0001,AC.currentTime+t);g.gain.exponentialRampToValueAtTime(0.5,AC.currentTime+t+0.02);g.gain.exponentialRampToValueAtTime(0.0001,AC.currentTime+t+d);o.start(AC.currentTime+t);o.stop(AC.currentTime+t+d+0.05)}catch(e){}}
 function chime(){if(!SOUND||!audio()||AC.state!=='running')return;for(var i=0;i<3;i++){beep(880,i*0.9,0.28);beep(1175,i*0.9+0.3,0.4)}}
 function alertNew(n){chime();try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(e){}
 var base='ออเดอร์เครื่องดื่ม',on=true;clearInterval(ALERTING);var k=0;ALERTING=setInterval(function(){document.title=(on?'🔔 ออเดอร์ใหม่ '+n+' รายการ!':base);on=!on;if(++k>12){clearInterval(ALERTING);document.title=base}},900)}
+function u8(b){var p='='.repeat((4-b.length%4)%4),r=(b+p).replace(/-/g,'+').replace(/_/g,'/'),raw=atob(r),o=new Uint8Array(raw.length);for(var i=0;i<raw.length;i++)o[i]=raw.charCodeAt(i);return o}
+function pushInit(){var sup=('serviceWorker' in navigator)&&('PushManager' in window)&&window.Notification;
+if(!sup){PUSH=/iPhone|iPad/.test(navigator.userAgent)?'ios':'';renderOrders();return}
+navigator.serviceWorker.register('/sw.js').then(function(){return navigator.serviceWorker.ready}).then(function(reg){return reg.pushManager.getSubscription().then(function(sub){PUSH=(sub&&Notification.permission==='granted')?'on':'off';if(PUSH==='on')registerSub(sub);renderOrders()})}).catch(function(){})}
+function registerSub(sub){fetch('/api/push-sub',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({sub:sub.toJSON()})}).catch(function(){})}
+function enablePush(){Notification.requestPermission().then(function(p){if(p!=='granted'){alert('ต้องกดอนุญาตการแจ้งเตือนก่อน');return}
+return navigator.serviceWorker.ready.then(function(reg){return fetch('/api/push-key').then(function(r){return r.json()}).then(function(k){return reg.pushManager.getSubscription().then(function(s){return s||reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(k.key)})})})}).then(function(sub){return fetch('/api/push-sub',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({sub:sub.toJSON()})})}).then(function(r){if(!r.ok)throw 0;PUSH='on';renderOrders()})}).catch(function(){alert('เปิดแจ้งเตือนไม่สำเร็จ ลองใหม่อีกครั้ง')})}
 function wake(){try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(function(){})}catch(e){}}
 function renderOrders(){var act=ORDERS.filter(function(o){return o.status==='new'||o.status==='making'}),nw=ORDERS.filter(function(o){return o.status==='new'}).length;
 var l=ALL?ORDERS:act;
 var muted=SOUND&&(!AC||AC.state!=='running');
 var head='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="tab'+(ALL?'':' on')+'" data-f="act">รอดำเนินการ ('+act.length+')</button><button class="tab'+(ALL?' on':'')+'" data-f="all">ทั้งหมด ('+ORDERS.length+')</button><button class="tab" data-snd="1">'+(SOUND?'🔔 เสียงเตือน: เปิด':'🔕 เสียงเตือน: ปิด')+'</button><button class="tab" data-test="1">ทดสอบเสียง</button>'+(ORDERS.some(function(o){return o.status==='done'||o.status==='cancel'})?'<button class="tab" style="color:#b3261e;border-color:#b3261e" data-clr="1">🗑 ลบที่เสร็จ/ยกเลิกทั้งหมด</button>':'')+'</div>'
++(PUSH==='off'?'<div class="sum" style="background:#fdeccf;cursor:pointer" data-push="1">📲 แตะที่นี่เพื่อ<b>เปิดแจ้งเตือนมือถือ</b> — จะเด้งเตือนแม้ปิดหน้านี้หรือล็อกจอ</div>':PUSH==='ios'?'<div class="sum" style="background:#fdeccf">📲 iPhone: กดปุ่มแชร์ → <b>เพิ่มลงหน้าจอโฮม</b> แล้วเปิดจากไอคอนนั้น จึงจะเปิดแจ้งเตือนได้</div>':PUSH==='on'?'<div class="sum" style="background:#e6efd9">✅ เปิดแจ้งเตือนมือถือแล้ว</div>':'')
 +(muted?'<div class="sum" style="background:#fdeccf;cursor:pointer" data-unlock="1">🔇 เบราว์เซอร์ยังไม่อนุญาตให้เล่นเสียง — แตะที่นี่หนึ่งครั้งเพื่อเปิดเสียงเตือน</div>':'')
 +(nw?'<div class="sum" style="background:#f6dccb"><b>มีออเดอร์ใหม่ '+nw+' รายการ</b></div>':'');
 $('olist').innerHTML=head+(l.length?l.map(function(o){return '<div class="ord '+esc(o.status)+'"><h4><span>#'+o.no+' · '+esc(o.name)+'</span><span style="color:var(--cara)">'+baht(o.total)+' ฿</span></h4><div style="color:var(--mut);font-size:.8rem">'+timeStr(o.ts)+' · โทร <a href="tel:'+esc(o.phone)+'">'+esc(o.phone)+'</a></div><div style="margin-top:6px">'+o.items.map(function(x){return esc(x.name)+' x'+x.qty}).join('<br>')+'</div>'+(o.note?'<div style="margin-top:4px;color:#8a5a2b">📝 '+esc(o.note)+'</div>':'')+'<div class="st">'+Object.keys(LAB).map(function(s){return '<button class="'+(o.status===s?'on':'')+'" data-o="'+esc(o.id)+'" data-s="'+s+'">'+LAB[s]+'</button>'}).join('')+'<button style="margin-left:auto;border-color:#b3261e;color:#b3261e" data-del="'+esc(o.id)+'">🗑 ลบ</button></div></div>'}).join(''):'<div class="empty">'+(ALL?'ยังไม่มีออเดอร์':'ไม่มีออเดอร์ที่รอดำเนินการ')+'</div>')}
@@ -599,13 +611,14 @@ function loadOrders(){fetch('/api/drink-orders',{headers:{Authorization:'Bearer 
 var ids={};ORDERS.forEach(function(o){ids[o.id]=1});
 if(SEEN){var fresh=ORDERS.filter(function(o){return o.status==='new'&&!SEEN[o.id]});if(fresh.length)alertNew(fresh.length)}
 SEEN=ids;renderOrders()}).catch(function(){})}
-document.addEventListener('click',function(e){var b=e.target.closest('button[data-o],button[data-f],button[data-snd],button[data-test],button[data-del],button[data-clr],[data-unlock]');if(!b)return;audio();
+document.addEventListener('click',function(e){var b=e.target.closest('button[data-o],button[data-f],button[data-snd],button[data-test],button[data-del],button[data-clr],[data-unlock],[data-push]');if(!b)return;audio();
 if(b.dataset.o){fetch('/api/drink-orders/status',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({id:b.dataset.o,status:b.dataset.s})}).then(loadOrders)}
 else if(b.dataset.del){if(confirm('ลบออเดอร์นี้ถาวรใช่ไหม?'))fetch('/api/drink-orders/delete',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({id:b.dataset.del})}).then(loadOrders)}
 else if(b.dataset.clr){if(confirm('ลบออเดอร์ที่เสร็จแล้วและที่ยกเลิกทั้งหมดถาวรใช่ไหม?'))fetch('/api/drink-orders/delete',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({done:true})}).then(loadOrders)}
 else if(b.dataset.f){ALL=b.dataset.f==='all';renderOrders()}
 else if(b.dataset.snd){SOUND=!SOUND;renderOrders()}
 else if(b.dataset.test){var s0=SOUND;SOUND=true;chime();SOUND=s0;renderOrders()}
+else if(b.dataset.push){enablePush()}
 else if(b.dataset.unlock){renderOrders()}});
 function showOwner(){clearInterval(timer);
 if(!TOKEN){try{var sv=JSON.parse(localStorage.getItem('drk_tok')||'null');if(sv&&sv.exp>Date.now())TOKEN=sv.t}catch(e){}}
@@ -613,7 +626,7 @@ if(!TOKEN){openSheet('<h3>สำหรับเจ้าของร้าน</h
 if($('pc'))$('pc').onclick=closeSheet;
 var go=function(){audio();fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})}).then(function(x){if(!x.ok){$('pe').textContent=x.j.error||'เข้าสู่ระบบไม่สำเร็จ';return}TOKEN=x.j.token;try{localStorage.setItem('drk_tok',JSON.stringify({t:TOKEN,exp:Date.now()+11*3600*1000}))}catch(e){}closeSheet();showOwner()})};
 $('pg').onclick=go;$('pw').onkeydown=function(e){if(e.key==='Enter')go()};return}
-closeSheet();$('shop').style.display='none';$('bar').style.display='none';$('owner').style.display='block';SEEN=null;wake();loadOrders();timer=setInterval(loadOrders,8000)}
+closeSheet();$('shop').style.display='none';$('bar').style.display='none';$('owner').style.display='block';SEEN=null;wake();pushInit();loadOrders();timer=setInterval(loadOrders,8000)}
 $('ownerBtn').onclick=showOwner;
 $('backBtn').onclick=function(){clearInterval(timer);$('owner').style.display='none';$('shop').style.display='block';$('bar').style.display='block'};
 if(window.OWNER_ONLY)showOwner();
@@ -710,6 +723,7 @@ export default {
     }
     if (p === '/sw.js') return new Response(SW_JS, { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' } });
     if (p === '/book.webmanifest') return new Response(MANIFEST_BOOK, { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8' } });
+    if (p === '/drinks.webmanifest') return new Response(MANIFEST_DRINKS, { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8' } });
     if (p === '/drinks' || p === '/drinks/') return new Response(request.method === 'HEAD' ? null : drinksPage(), { headers: PAGE_HEADERS });
     if (p === '/drinks/orders' || p === '/drinks/orders/') return new Response(request.method === 'HEAD' ? null : drinksPage(true), { headers: PAGE_HEADERS });
     if (p === '/book' || p === '/book/') return new Response(request.method === 'HEAD' ? null : bookPage(), { headers: PAGE_HEADERS });
