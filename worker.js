@@ -447,9 +447,11 @@ async function drinkRoutes(env, request, p, admin) {
   return null;
 }
 let _drinkLogo = '';
-function drinksPage() {
+function drinksPage(owner) {
   if (!_drinkLogo) { const m = HTML.match(/<img src="(data:image\/webp;base64,[A-Za-z0-9+\/=]+)"[^>]*class="brand-logo"/); _drinkLogo = m ? m[1] : ''; }
-  return DRINKS_HTML.replace('__LOGO__', _drinkLogo);
+  let h = DRINKS_HTML.replace('__LOGO__', _drinkLogo);
+  if (owner) h = h.replace('<head>', '<head><script>window.OWNER_ONLY=true</script><style>#shop,#bar,#backBtn{display:none!important}#owner{display:block!important}</style>').replace('ร้านเครื่องดื่ม ส้มส้มคอฟฟี่ เขาแรต</title>', 'ออเดอร์เครื่องดื่ม ส้มส้มคอฟฟี่</title>');
+  return h;
 }
 
 const DRINKS_HTML = `<!DOCTYPE html>
@@ -516,7 +518,7 @@ footer{text-align:center;padding:18px 0;color:var(--mut);font-size:.78rem}
 <div class="empty" id="empty" style="display:none">กำลังโหลดเมนู...</div>
 <footer><span id="contact"></span><br><button class="ghost" id="ownerBtn">สำหรับเจ้าของร้าน</button></footer>
 </div>
-<div id="owner" style="display:none"><div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 12px"><h2 style="font-family:var(--serif)">ออเดอร์เครื่องดื่ม</h2><button class="ghost" id="backBtn">← กลับหน้าร้าน</button></div><div id="olist"></div></div>
+<div id="owner" style="display:none"><div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 12px"><h2 style="font-family:var(--serif)">🥤 ออเดอร์เครื่องดื่ม</h2><button class="ghost" id="backBtn">← กลับหน้าร้าน</button></div><div id="olist"></div></div>
 </div>
 <div class="bar" id="bar"><div class="in"><div class="t"><small id="cnt">ยังไม่ได้เลือก</small><b id="tot">0 บาท</b></div><button class="go" id="goBtn" disabled>สั่งเครื่องดื่ม</button></div></div>
 <div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
@@ -570,18 +572,41 @@ fetch('/api/drink-menu').then(function(r){return r.json()}).then(function(j){MEN
 if(SHOP.shopName)$('shopname').textContent=SHOP.shopName;if(SHOP.hours)$('hrs').textContent='☕ เปิด '+SHOP.hours;
 if(SHOP.phone)$('contact').textContent='โทรสอบถาม '+SHOP.phone;render()}).catch(function(){$('empty').textContent='โหลดเมนูไม่สำเร็จ ลองรีเฟรชหน้า'});
 /* ---- มุมเจ้าของร้าน ---- */
-var LAB={new:'ใหม่',making:'กำลังทำ',done:'เสร็จแล้ว',cancel:'ยกเลิก'},timer=0;
+var LAB={new:'ใหม่',making:'กำลังทำ',done:'เสร็จแล้ว',cancel:'ยกเลิก'},timer=0,SEEN=null,ALL=false,SOUND=true,AC=null,ALERTING=0,ORDERS=[];
 function timeStr(ts){var d=new Date(ts);return d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})+' น.'}
-function loadOrders(){fetch('/api/drink-orders',{headers:{Authorization:'Bearer '+TOKEN}}).then(function(r){if(r.status===401){TOKEN='';showOwner();return null}return r.json()}).then(function(j){if(!j)return;var l=j.orders||[];
-$('olist').innerHTML=l.length?l.map(function(o){return '<div class="ord '+esc(o.status)+'"><h4><span>#'+o.no+' · '+esc(o.name)+'</span><span style="color:var(--cara)">'+baht(o.total)+' ฿</span></h4><div style="color:var(--mut);font-size:.8rem">'+timeStr(o.ts)+' · โทร <a href="tel:'+esc(o.phone)+'">'+esc(o.phone)+'</a> · '+esc(o.pickup||'')+'</div><div style="margin-top:6px">'+o.items.map(function(x){return esc(x.name)+' x'+x.qty}).join('<br>')+'</div>'+(o.note?'<div style="margin-top:4px;color:#8a5a2b">📝 '+esc(o.note)+'</div>':'')+'<div class="st">'+Object.keys(LAB).map(function(s){return '<button class="'+(o.status===s?'on':'')+'" data-o="'+esc(o.id)+'" data-s="'+s+'">'+LAB[s]+'</button>'}).join('')+'</div></div>'}).join(''):'<div class="empty">ยังไม่มีออเดอร์</div>'})}
-document.addEventListener('click',function(e){var b=e.target.closest('button[data-o]');if(!b)return;
-fetch('/api/drink-orders/status',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({id:b.dataset.o,status:b.dataset.s})}).then(loadOrders)});
+function audio(){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state!=='running')AC.resume()}catch(e){}return AC}
+function beep(f,t,d){try{var o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=f;o.connect(g);g.connect(AC.destination);g.gain.setValueAtTime(0.0001,AC.currentTime+t);g.gain.exponentialRampToValueAtTime(0.5,AC.currentTime+t+0.02);g.gain.exponentialRampToValueAtTime(0.0001,AC.currentTime+t+d);o.start(AC.currentTime+t);o.stop(AC.currentTime+t+d+0.05)}catch(e){}}
+function chime(){if(!SOUND||!audio()||AC.state!=='running')return;for(var i=0;i<3;i++){beep(880,i*0.9,0.28);beep(1175,i*0.9+0.3,0.4)}}
+function alertNew(n){chime();try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(e){}
+var base='ออเดอร์เครื่องดื่ม',on=true;clearInterval(ALERTING);var k=0;ALERTING=setInterval(function(){document.title=(on?'🔔 ออเดอร์ใหม่ '+n+' รายการ!':base);on=!on;if(++k>12){clearInterval(ALERTING);document.title=base}},900)}
+function wake(){try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(function(){})}catch(e){}}
+function renderOrders(){var act=ORDERS.filter(function(o){return o.status==='new'||o.status==='making'}),nw=ORDERS.filter(function(o){return o.status==='new'}).length;
+var l=ALL?ORDERS:act;
+var muted=SOUND&&(!AC||AC.state!=='running');
+var head='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="tab'+(ALL?'':' on')+'" data-f="act">รอดำเนินการ ('+act.length+')</button><button class="tab'+(ALL?' on':'')+'" data-f="all">ทั้งหมด ('+ORDERS.length+')</button><button class="tab" data-snd="1">'+(SOUND?'🔔 เสียงเตือน: เปิด':'🔕 เสียงเตือน: ปิด')+'</button><button class="tab" data-test="1">ทดสอบเสียง</button></div>'
++(muted?'<div class="sum" style="background:#fdeccf;cursor:pointer" data-unlock="1">🔇 เบราว์เซอร์ยังไม่อนุญาตให้เล่นเสียง — แตะที่นี่หนึ่งครั้งเพื่อเปิดเสียงเตือน</div>':'')
++(nw?'<div class="sum" style="background:#f6dccb"><b>มีออเดอร์ใหม่ '+nw+' รายการ</b></div>':'');
+$('olist').innerHTML=head+(l.length?l.map(function(o){return '<div class="ord '+esc(o.status)+'"><h4><span>#'+o.no+' · '+esc(o.name)+'</span><span style="color:var(--cara)">'+baht(o.total)+' ฿</span></h4><div style="color:var(--mut);font-size:.8rem">'+timeStr(o.ts)+' · โทร <a href="tel:'+esc(o.phone)+'">'+esc(o.phone)+'</a> · '+esc(o.pickup||'')+'</div><div style="margin-top:6px">'+o.items.map(function(x){return esc(x.name)+' x'+x.qty}).join('<br>')+'</div>'+(o.note?'<div style="margin-top:4px;color:#8a5a2b">📝 '+esc(o.note)+'</div>':'')+'<div class="st">'+Object.keys(LAB).map(function(s){return '<button class="'+(o.status===s?'on':'')+'" data-o="'+esc(o.id)+'" data-s="'+s+'">'+LAB[s]+'</button>'}).join('')+'</div></div>'}).join(''):'<div class="empty">'+(ALL?'ยังไม่มีออเดอร์':'ไม่มีออเดอร์ที่รอดำเนินการ')+'</div>')}
+function loadOrders(){fetch('/api/drink-orders',{headers:{Authorization:'Bearer '+TOKEN}}).then(function(r){if(r.status===401){TOKEN='';try{localStorage.removeItem('drk_tok')}catch(e){}showOwner();return null}return r.json()}).then(function(j){if(!j)return;ORDERS=j.orders||[];
+var ids={};ORDERS.forEach(function(o){ids[o.id]=1});
+if(SEEN){var fresh=ORDERS.filter(function(o){return o.status==='new'&&!SEEN[o.id]});if(fresh.length)alertNew(fresh.length)}
+SEEN=ids;renderOrders()}).catch(function(){})}
+document.addEventListener('click',function(e){var b=e.target.closest('button[data-o],button[data-f],button[data-snd],button[data-test],[data-unlock]');if(!b)return;audio();
+if(b.dataset.o){fetch('/api/drink-orders/status',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({id:b.dataset.o,status:b.dataset.s})}).then(loadOrders)}
+else if(b.dataset.f){ALL=b.dataset.f==='all';renderOrders()}
+else if(b.dataset.snd){SOUND=!SOUND;renderOrders()}
+else if(b.dataset.test){var s0=SOUND;SOUND=true;chime();SOUND=s0;renderOrders()}
+else if(b.dataset.unlock){renderOrders()}});
 function showOwner(){clearInterval(timer);
-if(!TOKEN){openSheet('<h3>สำหรับเจ้าของร้าน</h3><label>รหัสผ่านผู้ดูแล</label><input id="pw" type="password" autocomplete="current-password"><div class="err" id="pe"></div><div style="display:flex;gap:10px;margin-top:8px"><button class="ghost" id="pc">ยกเลิก</button><button class="go" id="pg" style="flex:1">เข้าสู่ระบบ</button></div>');
-$('pc').onclick=closeSheet;$('pg').onclick=function(){fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})}).then(function(x){if(!x.ok){$('pe').textContent=x.j.error||'เข้าสู่ระบบไม่สำเร็จ';return}TOKEN=x.j.token;closeSheet();showOwner()})};return}
-closeSheet();$('shop').style.display='none';$('bar').style.display='none';$('owner').style.display='block';loadOrders();timer=setInterval(loadOrders,20000)}
+if(!TOKEN){try{var sv=JSON.parse(localStorage.getItem('drk_tok')||'null');if(sv&&sv.exp>Date.now())TOKEN=sv.t}catch(e){}}
+if(!TOKEN){openSheet('<h3>สำหรับเจ้าของร้าน</h3><label>รหัสผ่านผู้ดูแล</label><input id="pw" type="password" autocomplete="current-password"><div class="err" id="pe"></div><div style="display:flex;gap:10px;margin-top:8px">'+(window.OWNER_ONLY?'':'<button class="ghost" id="pc">ยกเลิก</button>')+'<button class="go" id="pg" style="flex:1">เข้าสู่ระบบ</button></div>');
+if($('pc'))$('pc').onclick=closeSheet;
+var go=function(){audio();fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})}).then(function(x){if(!x.ok){$('pe').textContent=x.j.error||'เข้าสู่ระบบไม่สำเร็จ';return}TOKEN=x.j.token;try{localStorage.setItem('drk_tok',JSON.stringify({t:TOKEN,exp:Date.now()+11*3600*1000}))}catch(e){}closeSheet();showOwner()})};
+$('pg').onclick=go;$('pw').onkeydown=function(e){if(e.key==='Enter')go()};return}
+closeSheet();$('shop').style.display='none';$('bar').style.display='none';$('owner').style.display='block';SEEN=null;wake();loadOrders();timer=setInterval(loadOrders,8000)}
 $('ownerBtn').onclick=showOwner;
 $('backBtn').onclick=function(){clearInterval(timer);$('owner').style.display='none';$('shop').style.display='block';$('bar').style.display='block'};
+if(window.OWNER_ONLY)showOwner();
 })();
 </script></body></html>`;
 
@@ -676,6 +701,7 @@ export default {
     if (p === '/sw.js') return new Response(SW_JS, { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' } });
     if (p === '/book.webmanifest') return new Response(MANIFEST_BOOK, { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8' } });
     if (p === '/drinks' || p === '/drinks/') return new Response(request.method === 'HEAD' ? null : drinksPage(), { headers: PAGE_HEADERS });
+    if (p === '/drinks/orders' || p === '/drinks/orders/') return new Response(request.method === 'HEAD' ? null : drinksPage(true), { headers: PAGE_HEADERS });
     if (p === '/book' || p === '/book/') return new Response(request.method === 'HEAD' ? null : bookPage(), { headers: PAGE_HEADERS });
     const ic = ICONS[p === '/favicon.ico' ? '/icon-192.png' : p];
     if (ic) return new Response(Uint8Array.from(atob(ic), c => c.charCodeAt(0)), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
