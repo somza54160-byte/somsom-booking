@@ -464,7 +464,7 @@ let _drinkLogo = '';
 function drinksPage(owner) {
   if (!_drinkLogo) { const m = HTML.match(/<img src="(data:image\/webp;base64,[A-Za-z0-9+\/=]+)"[^>]*class="brand-logo"/); _drinkLogo = m ? m[1] : ''; }
   let h = DRINKS_HTML.replace('__LOGO__', _drinkLogo);
-  if (owner) h = h.replace('</head>', '<link rel="manifest" href="/drinks.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ออเดอร์เครื่องดื่ม"><link rel="apple-touch-icon" href="/apple-touch-icon.png"></head>').replace('<head>', '<head><script>window.OWNER_ONLY=true</script><style>#shop,#bar,#backBtn{display:none!important}#owner{display:block!important}</style>').replace('ร้านเครื่องดื่ม ส้มส้มคอฟฟี่ เขาแรต</title>', 'ออเดอร์เครื่องดื่ม ส้มส้มคอฟฟี่</title>');
+  if (owner) h = h.replace('</head>', '<link rel="manifest" href="/drinks.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ออเดอร์เครื่องดื่ม"><link rel="apple-touch-icon" href="/apple-touch-icon.png"></head>').replace('<head>', '<head><script>window.OWNER_ONLY=true</script><style>#shop,#bar,#backBtn,#cartBtn{display:none!important}#owner{display:block!important}</style>').replace('ร้านเครื่องดื่ม ส้มส้มคอฟฟี่ เขาแรต</title>', 'ออเดอร์เครื่องดื่ม ส้มส้มคอฟฟี่</title>');
   return h;
 }
 
@@ -486,6 +486,8 @@ header h1{font-family:var(--serif);font-size:1.08rem;line-height:1.25}header sma
 .hero{border-radius:24px;padding:24px 22px;background:radial-gradient(circle at 88% 25%,#ecd2b4 0,transparent 42%),linear-gradient(120deg,#eadccf,#dcc7b4);margin-bottom:14px}
 .hero h2{font-family:var(--serif);font-size:1.45rem;line-height:1.3}.hero p{color:#6b5848;font-size:.86rem;margin-top:6px}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.chips span{background:rgba(255,255,255,.7);border:1px solid rgba(108,111,87,.25);color:var(--sage-d);font-size:.74rem;font-weight:600;padding:4px 12px;border-radius:99px}
+.cartbtn{position:relative;width:48px;height:48px;border-radius:50%;background:#fff;border:1.5px solid var(--line);display:grid;place-items:center;flex:none}.cb{position:absolute;top:-6px;right:-6px;min-width:24px;height:24px;padding:0 6px;border-radius:99px;background:#f58a47;color:#fff;font-size:.8rem;font-weight:700;display:grid;place-items:center;box-shadow:0 2px 6px rgba(245,138,71,.45)}.cb.z{background:#d9b79d;box-shadow:none}
+.cartgo{background:#ee6a28!important;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 6px 16px rgba(238,106,40,.35)!important}
 .tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
 .tab{white-space:nowrap;padding:8px 18px;border-radius:99px;border:1.5px solid var(--line);background:var(--card);font-size:.84rem;font-weight:600;color:var(--ink)}
 .tab.on{background:var(--ink);border-color:var(--ink);color:#fff}
@@ -498,7 +500,10 @@ header h1{font-family:var(--serif);font-size:1.08rem;line-height:1.25}header sma
 .pic{aspect-ratio:1/1;border-radius:14px;background:linear-gradient(135deg,#f3e3d0,#dcc0a4);display:grid;place-items:center;font-size:2.6rem;overflow:hidden}
 .pic.t{background:linear-gradient(135deg,#e9ecd9,#c3caae)}.pic img{width:100%;height:100%;object-fit:contain;background:#fff}
 .nm{font-family:var(--serif);font-weight:700;font-size:.9rem;line-height:1.3;padding:2px 4px 0}
-.pr{color:var(--sage-d);font-weight:700;font-family:var(--serif);font-size:1.05rem;padding:0 4px}
+.pr{color:var(--sage-d);font-weight:700;font-family:var(--serif);font-size:1.05rem}
+.pr2{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 0 4px;margin-top:auto}
+.addc{position:relative;width:38px;height:38px;border-radius:50%;background:#ee6a28;display:grid;place-items:center;flex:none;box-shadow:0 4px 10px rgba(238,106,40,.35)}
+.addc:active{transform:scale(.92)}.addc i{position:absolute;top:-7px;right:-7px;min-width:20px;height:20px;padding:0 5px;border-radius:99px;background:var(--sage);color:#fff;font-style:normal;font-size:.7rem;font-weight:700;display:grid;place-items:center;border:2px solid #fff}
 .step{display:flex;align-items:center;gap:8px}.step button{width:30px;height:30px;border-radius:50%;background:var(--sage);color:#fff;font-size:1.1rem;line-height:1}
 .step button.m{background:#fff;color:var(--sage);border:1.5px solid var(--sage)}.step b{min-width:16px;text-align:center}
 .bar{position:fixed;left:0;right:0;bottom:0;background:rgba(246,238,232,.94);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:10px 16px calc(12px + env(safe-area-inset-bottom));z-index:5}
@@ -526,7 +531,7 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:var(--sage);box-s
 footer{text-align:center;padding:18px 0;color:var(--mut);font-size:.78rem}
 </style></head><body>
 <div class="wrap">
-<header><img src="__LOGO__" alt="โลโก้ร้าน"><h1>ร้านเครื่องดื่ม<small id="shopname">ส้มส้มบิวตี้ &amp; คอฟฟี่ เขาแรต</small></h1></header>
+<header><img src="__LOGO__" alt="โลโก้ร้าน"><h1 style="flex:1">ร้านเครื่องดื่ม<small id="shopname">ส้มส้มบิวตี้ &amp; คอฟฟี่ เขาแรต</small></h1><button class="cartbtn" id="cartBtn" aria-label="รถเข็น"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#4a4038" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h3l2.4 12.2a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.5L21 7H6"/><circle cx="10" cy="20.5" r="1.4"/><circle cx="18" cy="20.5" r="1.4"/></svg><span class="cb" id="cb">0</span></button></header>
 <div id="shop">
 <section class="hero"><h2>เครื่องดื่มหอมๆ<br>สั่งล่วงหน้า รับที่ร้าน</h2><p>เลือกเมนูที่ชอบ แล้วกดสั่ง ร้านจะเตรียมให้เมื่อถึงเวลา</p><div class="chips"><span id="hrs">☕ เปิดทุกวัน</span><span>📍 เขาแรต</span><span>📶 Wi-Fi ฟรี</span></div></section>
 <div class="tabs" id="tabs"></div>
@@ -551,9 +556,9 @@ function totals(){var n=0,t=0;CART.forEach(function(l){var d=byId(l.id);if(d){n+
 function cats(){var a=[];MENU.forEach(function(d){if(a.indexOf(d.cat)<0)a.push(d.cat)});return a}
 function renderTabs(){var c=cats();$('tabs').style.display=c.length>1?'flex':'none';$('tabs').innerHTML=['all'].concat(c).map(function(x){return '<button class="tab'+(CAT===x?' on':'')+'" data-c="'+esc(x)+'">'+(x==='all'?'ทั้งหมด':esc(x))+'</button>'}).join('')}
 function card(d){var q=qtyOf(d.id);var pic=d.photo?'<img src="'+esc(d.photo)+'" alt="'+esc(d.name)+'" loading="lazy">':emoji(d.cat);
-return '<div class="drk'+(q?' in':'')+'" role="button" tabindex="0" data-p="'+esc(d.id)+'"><span class="rc">'+(q||'')+'</span><div class="pic'+(d.cat==='ชา'?' t':'')+'">'+pic+'</div><div class="nm">'+esc(d.name)+'</div><div class="pr">'+baht(d.price)+' ฿</div></div>'}
+return '<div class="drk'+(q?' in':'')+'" role="button" tabindex="0" data-p="'+esc(d.id)+'"><div class="pic'+(d.cat==='ชา'?' t':'')+'">'+pic+'</div><div class="nm">'+esc(d.name)+'</div><div class="pr2"><span class="pr">'+baht(d.price)+' ฿</span><button class="addc" data-p="'+esc(d.id)+'" aria-label="เพิ่มลงรถเข็น"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h3l2.4 12.2a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.5L21 7H6"/><circle cx="10" cy="20.5" r="1.4"/><circle cx="18" cy="20.5" r="1.4"/></svg>'+(q?'<i>'+q+'</i>':'')+'</button></div></div>'}
 function renderGrid(){var l=MENU.filter(function(d){return CAT==='all'||d.cat===CAT});$('grid').innerHTML=l.map(card).join('');$('empty').style.display=MENU.length?'none':'block';if(!MENU.length)$('empty').textContent='ยังไม่มีเมนูในขณะนี้'}
-function renderBar(){var t=totals();$('cnt').textContent=t.n?('เลือกแล้ว '+t.n+' แก้ว'):'ยังไม่ได้เลือก';$('tot').textContent=baht(t.t)+' บาท';$('goBtn').disabled=!t.n}
+function renderBar(){var t=totals();$('cb').textContent=t.n;$('cb').className='cb'+(t.n?'':' z');$('cnt').textContent=t.n?('เลือกแล้ว '+t.n+' แก้ว'):'ยังไม่ได้เลือก';$('tot').textContent=baht(t.t)+' บาท';$('goBtn').disabled=!t.n}
 function render(){renderTabs();renderGrid();renderBar()}
 document.addEventListener('click',function(e){var b=e.target.closest('button,.drk[data-p]');if(!b)return;
 if(b.dataset.p){pick(b.dataset.p)}
@@ -562,7 +567,7 @@ document.addEventListener('keydown',function(e){if((e.key==='Enter'||e.key===' '
 function swLab(v){return v===0?'ไม่หวาน 0%':'หวาน '+v+'%'}
 function swChips(cur){return [0,25,50,100].map(function(v){return '<button class="chip'+(cur===v?' on':'')+'" data-sw="'+v+'">'+swLab(v)+'</button>'}).join('')}
 function pick(id){var d=byId(id);if(!d)return;var sw=LASTSW,q=1;
-function draw(){openSheet('<h3>'+esc(d.name)+'</h3><div style="color:var(--cara);font-weight:700;margin-bottom:6px">'+baht(d.price)+' ฿</div><label>ระดับความหวาน</label><div class="chips2" id="swc">'+swChips(sw)+'</div><label>จำนวน</label><div class="step" style="gap:16px"><button class="m" id="qm" aria-label="ลด">−</button><b id="qn" style="font-size:1.2rem">'+q+'</b><button id="qp" aria-label="เพิ่ม">+</button></div><div style="display:flex;gap:10px;margin-top:18px"><button class="ghost" id="pcx">ยกเลิก</button><button class="go" id="pad" style="flex:1">เพิ่มลงตะกร้า · '+baht(d.price*q)+' ฿</button></div>');
+function draw(){openSheet('<h3>'+esc(d.name)+'</h3><div style="color:var(--cara);font-weight:700;margin-bottom:6px">'+baht(d.price)+' ฿</div><label>ระดับความหวาน</label><div class="chips2" id="swc">'+swChips(sw)+'</div><label>จำนวน</label><div class="step" style="gap:16px"><button class="m" id="qm" aria-label="ลด">−</button><b id="qn" style="font-size:1.2rem">'+q+'</b><button id="qp" aria-label="เพิ่ม">+</button></div><div style="display:flex;gap:10px;margin-top:18px"><button class="ghost" id="pcx">ยกเลิก</button><button class="go cartgo" id="pad" style="flex:1"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h3l2.4 12.2a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.5L21 7H6"/><circle cx="10" cy="20.5" r="1.4"/><circle cx="18" cy="20.5" r="1.4"/></svg> เพิ่มลงรถเข็น · '+baht(d.price*q)+' ฿</button></div>');
 $('swc').onclick=function(e){var c=e.target.closest('[data-sw]');if(c){sw=+c.dataset.sw;draw()}};
 $('qm').onclick=function(){if(q>1){q--;draw()}};$('qp').onclick=function(){if(q<20){q++;draw()}};$('pcx').onclick=closeSheet;
 $('pad').onclick=function(){LASTSW=sw;var f=null;CART.forEach(function(l){if(l.id===id&&l.sw===sw)f=l});if(f)f.qty=Math.min(20,f.qty+q);else CART.push({id:id,sw:sw,qty:q});closeSheet();render()}}
@@ -573,7 +578,7 @@ $('sheet').addEventListener('click',function(e){if(e.target===$('sheet'))closeSh
 function checkout(){var t=totals();if(!t.n){closeSheet();return}
 var rows=CART.map(function(l,i){var d=byId(l.id);return '<div class="ln"><span>'+esc(d.name)+'<small>'+swLab(l.sw)+' · '+baht(d.price*l.qty)+' ฿</small></span><span class="step"><button class="m" data-lm="'+i+'" aria-label="ลด">−</button><b>'+l.qty+'</b><button data-lp="'+i+'" aria-label="เพิ่ม">+</button></span></div>'}).join('');
 var saved={};try{saved=JSON.parse(localStorage.getItem('drk_cust')||'{}')}catch(e){}
-openSheet('<h3>ยืนยันออเดอร์</h3><div class="sum">'+rows+'<div class="tt"><span>รวมทั้งหมด</span><b>'+baht(t.t)+' ฿</b></div></div>'
+openSheet('<h3>🛒 รถเข็นของคุณ</h3><div class="sum">'+rows+'<div class="tt"><span>รวมทั้งหมด</span><b>'+baht(t.t)+' ฿</b></div></div>'
 +'<label>ชื่อผู้สั่ง *</label><input id="fn" maxlength="60" placeholder="กรอกชื่อ" value="'+esc(saved.name||'')+'">'
 +'<label>เบอร์โทร *</label><input id="fp" type="tel" inputmode="numeric" maxlength="14" placeholder="เช่น 0638908656" value="'+esc(saved.phone||'')+'">'
 +'<label>หมายเหตุ</label><textarea id="fo" rows="2" maxlength="200" placeholder="เช่น หวานน้อย ไม่ใส่น้ำแข็ง"></textarea>'
@@ -595,6 +600,7 @@ CART=[];render();
 openSheet('<div class="ok"><div style="font-size:2.4rem">✅</div><h3>สั่งเรียบร้อยแล้ว</h3><div>หมายเลขออเดอร์</div><div class="no">#'+x.j.no+'</div><p style="color:var(--mut);font-size:.88rem">ยอดรวม '+baht(x.j.total)+' บาท · ชำระที่ร้านตอนรับเครื่องดื่ม</p><button class="go" id="fd" style="margin-top:14px;width:100%">ปิด</button></div>');
 $('fd').onclick=closeSheet}).catch(function(){$('fe').textContent='เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง';$('fs').disabled=false})}}
 $('goBtn').onclick=checkout;
+$('cartBtn').onclick=function(){if(totals().n)checkout();else openSheet('<div class="ok"><div style="font-size:2.2rem">🛒</div><h3>รถเข็นยังว่างอยู่</h3><p style="color:var(--mut);font-size:.88rem">แตะที่เครื่องดื่มที่ต้องการเพื่อเพิ่มลงรถเข็น</p><button class="go" id="ce" style="margin-top:12px;width:100%">ตกลง</button></div>'),$('ce').onclick=closeSheet};
 fetch('/api/drink-menu').then(function(r){return r.json()}).then(function(j){MENU=j.drinks||[];SHOP=j.shop||{};
 if(SHOP.shopName)$('shopname').textContent=SHOP.shopName;if(SHOP.hours)$('hrs').textContent='☕ เปิด '+SHOP.hours;
 if(SHOP.phone)$('contact').textContent='โทรสอบถาม '+SHOP.phone;render()}).catch(function(){$('empty').textContent='โหลดเมนูไม่สำเร็จ ลองรีเฟรชหน้า'});
@@ -641,9 +647,9 @@ if(!TOKEN){openSheet('<h3>สำหรับเจ้าของร้าน</h
 if($('pc'))$('pc').onclick=closeSheet;
 var go=function(){audio();fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})}).then(function(x){if(!x.ok){$('pe').textContent=x.j.error||'เข้าสู่ระบบไม่สำเร็จ';return}TOKEN=x.j.token;try{localStorage.setItem('drk_tok',JSON.stringify({t:TOKEN,exp:Date.now()+11*3600*1000}))}catch(e){}closeSheet();showOwner()})};
 $('pg').onclick=go;$('pw').onkeydown=function(e){if(e.key==='Enter')go()};return}
-closeSheet();$('shop').style.display='none';$('bar').style.display='none';$('owner').style.display='block';SEEN=null;wake();pushInit();loadOrders();timer=setInterval(loadOrders,8000)}
+closeSheet();$('shop').style.display='none';$('bar').style.display='none';$('cartBtn').style.display='none';$('owner').style.display='block';SEEN=null;wake();pushInit();loadOrders();timer=setInterval(loadOrders,8000)}
 $('ownerBtn').onclick=showOwner;
-$('backBtn').onclick=function(){clearInterval(timer);$('owner').style.display='none';$('shop').style.display='block';$('bar').style.display='block'};
+$('backBtn').onclick=function(){clearInterval(timer);$('owner').style.display='none';$('shop').style.display='block';$('bar').style.display='block';$('cartBtn').style.display=''};
 if(window.OWNER_ONLY)showOwner();
 })();
 </script></body></html>`;
