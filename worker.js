@@ -8918,5 +8918,176 @@ window.fetch = function (u, o) {
     return _fetchC.call(this, u, o);
 };
 </script>
+<script id="swipe-nav">
+/* ปัดซ้าย/ขวาสลับหน้าแบบเลื่อนตามนิ้ว: จัดการคิว <-> ปฏิทินตารางคิว <-> หน้าจองคิวลูกค้า (เฉพาะแอปแอดมิน)
+   โหมดตรวจปัญหา: เปิดลิงก์ต่อท้ายด้วย #swipedebug */
+(function () {
+  if (window.CUSTOMER_ONLY) return;
+  var ORDER = ['admin', 'calendar', 'customer'];
+  var sx = 0, sy = 0, lx = 0, ly = 0, st = 0, ok = false, scr = [], mode = '', base = null, nb = null, dir = 0, W = 0, idx = 0, busy = false;
+  var DBG = /swipedebug/.test(location.hash);
+  try { if (localStorage.getItem('swipedebug') === '1') DBG = true; } catch (err) {}
+  var taps = 0, tapT = 0;
+  document.addEventListener('click', function (ev) {
+    if (!ev.target.closest || !ev.target.closest('.brand-logo')) return;
+    var now = Date.now();
+    taps = now - tapT < 900 ? taps + 1 : 1; tapT = now;
+    if (taps >= 3) {
+      taps = 0;
+      try { localStorage.setItem('swipedebug', DBG ? '0' : '1'); } catch (err) {}
+      location.reload();
+    }
+  }, true);
+  var box = null;
+  function dbg(m) {
+    if (!DBG) return;
+    if (!box) {
+      box = document.createElement('div');
+      box.style.cssText = 'position:fixed;left:6px;right:6px;top:6px;z-index:99999;background:rgba(0,0,0,.82);color:#7CFC9A;font:12px/1.4 monospace;padding:6px 8px;border-radius:8px;pointer-events:none;white-space:pre-wrap';
+      document.body.appendChild(box);
+    }
+    box.textContent = 'tab=' + currentTab + ' w=' + window.innerWidth + String.fromCharCode(10) + m;
+  }
+  var css = document.createElement('style');
+  css.textContent = 'body{touch-action:pan-y pinch-zoom}.sw-drag{will-change:transform;backface-visibility:hidden}';
+  document.head.appendChild(css);
+  function modalOpen() {
+    var l = document.querySelectorAll('.modal-backdrop.open');
+    for (var i = 0; i < l.length; i++) {
+      var c = window.getComputedStyle(l[i]);
+      if (c.display !== 'none' && c.visibility !== 'hidden' && parseFloat(c.opacity) > 0.05 && l[i].offsetWidth > 0) return l[i].id || 'modal';
+    }
+    return '';
+  }
+  function scan(t) {
+    var list = [];
+    for (var e = t; e && e !== document.body && e.nodeType === 1; e = e.parentElement) {
+      var tag = e.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'IFRAME') return tag;
+      if (e.hasAttribute && e.hasAttribute('data-noswipe')) return 'data-noswipe';
+      var cs = window.getComputedStyle(e);
+      if ((cs.overflowX === 'auto' || cs.overflowX === 'scroll') && e.scrollWidth > e.clientWidth + 2) list.push({ el: e, left: e.scrollLeft });
+    }
+    return list;
+  }
+  function viewOf(tab) { return document.getElementById('view-' + tab); }
+  function clearStyles(el) {
+    if (!el) return;
+    el.classList.remove('sw-drag');
+    el.style.transform = ''; el.style.transition = ''; el.style.position = ''; el.style.top = '';
+    el.style.left = ''; el.style.right = ''; el.style.width = ''; el.style.display = ''; el.style.zIndex = '';
+  }
+  function prepNeighbor(el) {
+    var parent = el.parentElement;
+    if (parent && window.getComputedStyle(parent).position === 'static') parent.setAttribute('data-sw-pos', '1'), parent.style.position = 'relative';
+    var pr = parent.getBoundingClientRect();
+    var top = Math.max(base.offsetTop, -pr.top);
+    el.classList.add('sw-drag');
+    el.style.display = 'block'; el.style.position = 'absolute'; el.style.left = '0'; el.style.right = '0';
+    el.style.top = top + 'px'; el.style.width = '100%'; el.style.zIndex = '1'; el.style.transition = 'none';
+  }
+  function restoreParent() {
+    var l = document.querySelectorAll('[data-sw-pos]');
+    for (var i = 0; i < l.length; i++) { l[i].style.position = ''; l[i].removeAttribute('data-sw-pos'); }
+    document.documentElement.style.overflowX = '';
+  }
+  function setNeighbor(d) {
+    if (nb) clearStyles(nb);
+    nb = null; dir = d;
+    var n = idx + d;
+    if (n < 0 || n >= ORDER.length) return;
+    nb = viewOf(ORDER[n]);
+    if (nb) prepNeighbor(nb);
+  }
+  function onStart(e) {
+    if (busy) return;
+    ok = false; mode = ''; dir = 0; nb = null;
+    if (e.touches.length !== 1) { dbg('start: ignored (multi-touch)'); return; }
+    var m = modalOpen();
+    if (m) { dbg('start: ignored (modal open: ' + m + ')'); return; }
+    var t = e.touches[0];
+    if (t.clientX < 14 || t.clientX > window.innerWidth - 14) { dbg('start: ignored (too close to screen edge x=' + Math.round(t.clientX) + ')'); return; }
+    var l = scan(e.target);
+    if (typeof l === 'string') { dbg('start: ignored (on ' + l + ')'); return; }
+    idx = ORDER.indexOf(currentTab);
+    if (idx < 0) return;
+    scr = l; base = viewOf(currentTab); W = window.innerWidth;
+    sx = lx = t.clientX; sy = ly = t.clientY; st = Date.now(); ok = true;
+    dbg('start OK x=' + Math.round(sx) + ' y=' + Math.round(sy) + ' scrollers=' + l.length);
+  }
+  function onMove(e) {
+    if (!ok) return;
+    var t = e.touches[0];
+    if (!t) return;
+    lx = t.clientX; ly = t.clientY;
+    var dx = lx - sx, dy = ly - sy;
+    if (!mode) {
+      if (Math.abs(dx) < 9 && Math.abs(dy) < 9) return;
+      if (Math.abs(dx) > Math.abs(dy) * 1.2 && scr.length === 0 && base) {
+        mode = 'drag';
+        document.documentElement.style.overflowX = 'hidden';
+        base.classList.add('sw-drag');
+        base.style.transition = 'none';
+      } else { mode = 'other'; return; }
+    }
+    if (mode !== 'drag') return;
+    var d = dx < 0 ? 1 : -1;
+    if (d !== dir) setNeighbor(d);
+    var tx = nb ? dx : dx * 0.25;
+    base.style.transform = 'translateX(' + tx + 'px)';
+    if (nb) nb.style.transform = 'translateX(' + (dir > 0 ? W + dx : -W + dx) + 'px)';
+  }
+  function settle(commit) {
+    busy = true;
+    var tr = 'transform .26s cubic-bezier(.22,.8,.3,1)';
+    base.style.transition = tr;
+    base.style.transform = 'translateX(' + (commit ? -dir * W : 0) + 'px)';
+    if (nb) { nb.style.transition = tr; nb.style.transform = 'translateX(' + (commit ? 0 : dir * W) + 'px)'; }
+    setTimeout(function () {
+      var target = commit && nb ? ORDER[idx + dir] : null;
+      var b0 = base, n0 = nb;
+      nb = null;
+      if (target) {
+        clearStyles(n0);
+        switchTab(target);
+        clearStyles(b0);
+        try { if (navigator.vibrate) navigator.vibrate(8); } catch (err) {}
+      } else { clearStyles(b0); clearStyles(n0); }
+      restoreParent();
+      mode = ''; busy = false;
+      dbg('done: tab=' + currentTab);
+    }, 280);
+  }
+  function finish(e) {
+    if (!ok) return;
+    ok = false;
+    var t = e.changedTouches && e.changedTouches[0];
+    if (t && e.type === 'touchend') { lx = t.clientX; ly = t.clientY; }
+    var dx = lx - sx, dy = ly - sy, ms = Date.now() - st;
+    var info = e.type + ' dx=' + Math.round(dx) + ' dy=' + Math.round(dy) + ' ' + ms + 'ms';
+    if (mode === 'drag') {
+      var fast = Math.abs(dx) / Math.max(ms, 1) > 0.45 && Math.abs(dx) > 40;
+      var commit = !!nb && (Math.abs(dx) > W * 0.2 || fast);
+      dbg(info + (commit ? ' -> switching' : nb ? ' -> not far enough, snap back' : ' -> no more pages this way'));
+      settle(commit);
+      return;
+    }
+    if (mode === 'other') { dbg(info + ' -> vertical scroll'); return; }
+    // ปัดบนแถบที่เลื่อนด้านข้างได้ (เช่น แถบวันที่/แบนเนอร์): ถ้าแถบไม่ขยับ ให้ถือเป็นการปัดสลับหน้า
+    if (ms > 1200 || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.5) { dbg(info + ' -> not a page swipe'); return; }
+    for (var k = 0; k < scr.length; k++) { if (scr[k].el.scrollLeft !== scr[k].left) { dbg(info + ' -> scrolled a strip instead'); return; } }
+    var n = idx + (dx < 0 ? 1 : -1);
+    if (n < 0 || n >= ORDER.length) { dbg(info + ' -> already at the ' + (n < 0 ? 'first' : 'last') + ' page'); return; }
+    switchTab(ORDER[n]);
+    dbg(info + ' -> switchTab(' + ORDER[n] + ')');
+  }
+  var O = { passive: true, capture: true };
+  document.addEventListener('touchstart', onStart, O);
+  document.addEventListener('touchmove', onMove, O);
+  document.addEventListener('touchend', finish, O);
+  document.addEventListener('touchcancel', finish, O);
+  if (DBG) dbg('swipe script loaded - ลองปัดดู');
+})();
+</script>
 </body>
 </html>`;
