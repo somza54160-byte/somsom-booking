@@ -447,9 +447,11 @@ async function drinkRoutes(env, request, p, admin) {
     if (!id) return json({ error: 'bad id' }, 400);
     const rec = (await getKey(env.DB, 'drinkRecipes')) || {};
     if (b.del) { delete rec[id]; await setKey(env.DB, 'drinkRecipes', rec); return json({ ok: true }); }
-    const r = { ing: String(b.ing || '').slice(0, 1500), steps: String(b.steps || '').slice(0, 3000), note: String(b.note || '').slice(0, 600) };
+    const cols = (Array.isArray(b.cols) ? b.cols : []).slice(0, 6).map(x => String(x || '').trim().slice(0, 24));
+    const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, 40).map(x => ({ n: String((x && x.n) || '').trim().slice(0, 80), v: cols.map((_, i) => String(((x && x.v) || [])[i] || '').trim().slice(0, 30)) })).filter(x => x.n || x.v.some(Boolean));
+    const r = { cols, rows, steps: String(b.steps || '').slice(0, 3000), note: String(b.note || '').slice(0, 600) };
     if (id.slice(0, 2) === 'c_') { r.name = String(b.name || '').trim().slice(0, 60); if (!r.name) return json({ error: 'กรุณาใส่ชื่อสูตร' }, 400); }
-    if (id.slice(0, 2) !== 'c_' && !r.ing.trim() && !r.steps.trim() && !r.note.trim()) delete rec[id]; else rec[id] = r;
+    if (id.slice(0, 2) !== 'c_' && !r.rows.length && !r.steps.trim() && !r.note.trim()) delete rec[id]; else rec[id] = r;
     await setKey(env.DB, 'drinkRecipes', rec);
     return json({ ok: true });
   }
@@ -482,59 +484,61 @@ const RECIPES_HTML = `<!DOCTYPE html>
 <title>สูตรชงเครื่องดื่ม • ส้มส้มคอฟฟี่</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap">
 <style>
-:root{--bg:#f6eee8;--card:#fbf6f2;--line:#e4d4c6;--ink:#47372c;--mut:#8a7565;--sage:#6c6f57;--sage-d:#575a45;--serif:'Noto Serif Thai','Noto Sans Thai',Georgia,serif}
+:root{--bg:#f6eee8;--card:#fbf6f2;--line:#e4d4c6;--ink:#47372c;--mut:#8a7565;--sage:#6c6f57;--sage-d:#575a45;--hd:#c6efce;--serif:'Noto Serif Thai','Noto Sans Thai',Georgia,serif}
 *{box-sizing:border-box;margin:0}
 body{font-family:'Noto Sans Thai',Tahoma,system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.55;padding-bottom:40px}
 button,a{font:inherit;cursor:pointer;color:inherit}
-.wrap{max-width:1100px;margin:0 auto;padding:0 16px}
+.wrap{max-width:900px;margin:0 auto;padding:0 16px}
 header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 0 10px}
 h1{font-family:var(--serif);font-size:1.25rem}
-.bt{border:1.5px solid var(--line);background:var(--card);border-radius:99px;padding:8px 16px;font-size:.84rem;font-weight:600;text-decoration:none;display:inline-block}
+.bt{border:1.5px solid var(--line);background:var(--card);border-radius:99px;padding:8px 16px;font-size:.84rem;font-weight:600;text-decoration:none;display:inline-block;text-align:center}
 .bt.pri{background:var(--sage);border-color:var(--sage);color:#fff}
 .tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
 .tab{white-space:nowrap;padding:8px 18px;border-radius:99px;border:1.5px solid var(--line);background:var(--card);font-size:.84rem;font-weight:600}
 .tab.on{background:var(--ink);border-color:var(--ink);color:#fff}
-.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
-.it{background:#fff;border:2px solid var(--line);border-radius:18px;padding:14px;text-align:left;display:flex;flex-direction:column;gap:4px}
-.it b{font-size:1rem}.it small{color:var(--mut);font-size:.76rem}
-.it .st{font-size:.72rem;font-weight:600;color:var(--sage-d)}.it .st.no{color:#b0a090}
+.rc{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:14px 14px 12px;margin-bottom:14px;cursor:pointer}
+.rc:active{background:#fbf6f2}
+.rc h2{font-family:var(--serif);font-size:1.15rem;margin-bottom:8px}
+.rc h2 small{font-family:'Noto Sans Thai',sans-serif;color:var(--mut);font-weight:400;font-size:.72rem;margin-left:6px}
+.rc.no{color:var(--mut);padding:12px 14px}.rc.no h2{margin:0;font-size:1rem}
+.sc{overflow-x:auto}
+table.rt{width:100%;border-collapse:collapse;font-size:1rem}
+table.rt th,table.rt td{border:1px solid #222;padding:7px 10px;text-align:center}
+table.rt th{background:var(--hd);font-weight:700}
+table.rt th:first-child,table.rt td:first-child{text-align:left}
+.stp{margin-top:10px;font-size:.95rem}.stp b{color:var(--sage-d)}
+.stp ol{margin:4px 0 0;padding-left:20px}
+.nt{margin-top:8px;font-size:.88rem;color:var(--mut)}
 .sheet{position:fixed;inset:0;background:rgba(40,30,22,.5);display:none;align-items:flex-end;justify-content:center;z-index:50}
 .sheet.on{display:flex}
-.panel{background:var(--bg);width:100%;max-width:760px;max-height:92vh;overflow:auto;border-radius:24px 24px 0 0;padding:20px 20px 28px}
+.panel{background:var(--bg);width:100%;max-width:820px;max-height:94vh;overflow:auto;border-radius:24px 24px 0 0;padding:20px 18px 28px}
 .panel h2{font-family:var(--serif);font-size:1.3rem}
-.sec{margin-top:14px;background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:12px 14px}
-.sec h3{font-size:.82rem;color:var(--sage-d);margin-bottom:6px}
-.sec ul{list-style:none;padding:0}.sec li{padding:5px 0;border-bottom:1px dashed var(--line);font-size:1.02rem}.sec li:last-child{border:0}
-.sec ol{padding-left:0;list-style:none;counter-reset:n}.sec ol li{counter-increment:n;display:flex;gap:10px;font-size:1.02rem}
-.sec ol li:before{content:counter(n);flex:none;width:26px;height:26px;border-radius:50%;background:var(--sage);color:#fff;display:grid;place-items:center;font-size:.8rem;font-weight:700;margin-top:2px}
-textarea,input{width:100%;font:inherit;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff;color:var(--ink)}
-textarea{min-height:110px;resize:vertical}
-label{display:block;font-size:.82rem;font-weight:600;color:var(--sage-d);margin:12px 0 4px}
+textarea,input{width:100%;font:inherit;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff;color:var(--ink)}
+textarea{min-height:90px;resize:vertical}
+label{display:block;font-size:.82rem;font-weight:600;color:var(--sage-d);margin:14px 0 4px}
 .err{color:#b3261e;font-size:.82rem;min-height:1em;margin-top:6px}
-.row{display:flex;gap:10px;margin-top:16px}.row .bt{flex:1;text-align:center;padding:12px}
+.row{display:flex;gap:10px;margin-top:16px}.row .bt{flex:1;padding:12px}
 .empty{color:var(--mut);padding:16px 0;text-align:center}
-.tw{background:#fff;border:1.5px solid var(--line);border-radius:16px;overflow:hidden}
-table{width:100%;border-collapse:collapse;font-size:.95rem}
-thead th{background:var(--sage);color:#fff;text-align:left;padding:10px 12px;font-size:.82rem;font-weight:600;position:sticky;top:0}
-tbody td{padding:10px 12px;border-top:1px solid var(--line);vertical-align:top}
-tbody tr{cursor:pointer}tbody tr:nth-child(even){background:#fbf6f2}tbody tr:active{background:#f1ddd2}
-td.nm{font-weight:700;white-space:nowrap}td.nm small{display:block;color:var(--mut);font-weight:400;font-size:.72rem}
-td ul,td ol{margin:0;padding-left:18px}td li{padding:1px 0}
-td.no{color:#b0a090;font-size:.85rem}
-@media(max-width:640px){table{font-size:.86rem}thead th,tbody td{padding:8px}td.nm{white-space:normal;min-width:84px}}
+table.ge{border-collapse:separate;border-spacing:4px;min-width:100%}
+table.ge input{padding:7px 8px;min-width:92px;text-align:center}
+table.ge td:first-child input{text-align:left;min-width:150px}
+table.ge th input{background:var(--hd);font-weight:700}
+.x{width:30px;height:30px;border-radius:50%;border:1.5px solid var(--line);background:#fff;color:#b3261e;font-weight:700;line-height:1}
+.ad{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}.ad .bt{padding:7px 14px}
 </style></head><body>
 <div class="wrap">
 <header><h1>📖 สูตรชงเครื่องดื่ม</h1><a class="bt" href="/drinks/orders">← ออเดอร์</a></header>
 <button class="bt pri" id="addBtn" style="width:100%;padding:12px;margin-bottom:12px">+ เพิ่มสูตรใหม่</button>
 <div class="tabs" id="tabs"></div>
-<div class="tw"><table><thead><tr><th style="width:18%">เมนู</th><th style="width:32%">ส่วนผสม</th><th>วิธีชง</th><th style="width:16%">หมายเหตุ</th></tr></thead><tbody id="list"></tbody></table></div>
+<div id="list"></div>
 <div class="empty" id="empty" style="display:none">ยังไม่มีรายการเครื่องดื่ม</div>
 </div>
 <div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
 <script>
 var $=function(i){return document.getElementById(i)};
-var NL=String.fromCharCode(10),TOKEN='',DR=[],REC={},CAT='all';
-function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+var NL=String.fromCharCode(10),TOKEN='',DR=[],REC={},CAT='all',G=null;
+var DEFCOLS=['หวาน 25%','หวาน 50%','หวาน 100%'];
+function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
 function lines(t){return String(t||'').split(NL).map(function(x){return x.trim()}).filter(Boolean)}
 function auth(){return{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'}}
 function open_(h){$('panel').innerHTML=h;$('sheet').classList.add('on')}
@@ -549,41 +553,73 @@ function load(){
   fetch('/api/drink-recipes',{headers:auth()}).then(function(r){if(r.status===401){TOKEN='';try{localStorage.removeItem('drk_tok')}catch(e){}login();return null}return r.json()}).then(function(j){if(!j)return;DR=j.drinks||[];REC=j.recipes||{};draw()})
 }
 function all_(){var c=[];Object.keys(REC).forEach(function(k){if(k.slice(0,2)==='c_')c.push({id:k,name:REC[k].name||'(ไม่มีชื่อ)',cat:'สูตรอื่นๆ'})});return DR.concat(c)}
+function rows_(r){
+  if(r.rows)return {cols:r.cols||[],rows:r.rows};
+  return {cols:[],rows:lines(r.ing).map(function(x){return{n:x,v:[]}})};
+}
+function tbl(r){
+  var t=rows_(r);if(!t.rows.length)return '';
+  var h='<div class="sc"><table class="rt"><thead><tr><th>ส่วนผสม</th>'+t.cols.map(function(c){return '<th>'+esc(c)+'</th>'}).join('')+'</tr></thead><tbody>';
+  h+=t.rows.map(function(x){return '<tr><td>'+esc(x.n)+'</td>'+t.cols.map(function(c,i){return '<td>'+esc((x.v||[])[i]||'')+'</td>'}).join('')+'</tr>'}).join('');
+  return h+'</tbody></table></div>'
+}
 function draw(){
   var cats=['all'];all_().forEach(function(d){if(cats.indexOf(d.cat)<0)cats.push(d.cat)});
   $('tabs').innerHTML=cats.map(function(c){return '<button class="tab'+(c===CAT?' on':'')+'" data-c="'+esc(c)+'">'+(c==='all'?'ทั้งหมด':esc(c))+'</button>'}).join('');
   Array.prototype.forEach.call($('tabs').children,function(b){b.onclick=function(){CAT=b.getAttribute('data-c');draw()}});
   var l=all_().filter(function(d){return CAT==='all'||d.cat===CAT});
   $('empty').style.display=l.length?'none':'block';
-  $('list').innerHTML=l.map(function(d){var r=REC[d.id],h='<tr data-id="'+esc(d.id)+'"><td class="nm">'+esc(d.name)+'<small>'+esc(d.cat)+'</small></td>';
-    if(!r||(!lines(r.ing).length&&!lines(r.steps).length))return h+'<td class="no" colspan="3">ยังไม่มีสูตร — แตะเพื่อเพิ่ม</td></tr>';
-    return h+'<td><ul>'+lines(r.ing).map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ul></td><td><ol>'+lines(r.steps).map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ol></td><td>'+lines(r.note).map(esc).join('<br>')+'</td></tr>'}).join('');
-  Array.prototype.forEach.call($('list').children,function(b){b.onclick=function(){view(b.getAttribute('data-id'))}})
+  $('list').innerHTML=l.map(function(d){
+    var r=REC[d.id];
+    if(!r||(!rows_(r).rows.length&&!lines(r.steps).length&&!lines(r.note).length))return '<div class="rc no" data-id="'+esc(d.id)+'"><h2>'+esc(d.name)+' <small>ยังไม่มีสูตร — แตะเพื่อเพิ่ม</small></h2></div>';
+    var h='<div class="rc" data-id="'+esc(d.id)+'"><h2>สูตร'+esc(d.name)+'<small>'+esc(d.cat)+'</small></h2>'+tbl(r);
+    if(lines(r.steps).length)h+='<div class="stp"><b>วิธีชง</b><ol>'+lines(r.steps).map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ol></div>';
+    if(lines(r.note).length)h+='<div class="nt">'+lines(r.note).map(esc).join('<br>')+'</div>';
+    return h+'</div>'}).join('');
+  Array.prototype.forEach.call($('list').children,function(b){b.onclick=function(){edit(b.getAttribute('data-id'))}})
 }
 function find(id){return all_().filter(function(d){return d.id===id})[0]}
-function view(id){
-  var d=find(id),r=REC[id];if(!d)return;
-  var h='<h2>'+esc(d.name)+'</h2>';
-  if(!r){h+='<div class="empty">ยังไม่มีสูตรของเมนูนี้</div>'}
-  else{
-    if(lines(r.ing).length)h+='<div class="sec"><h3>ส่วนผสม</h3><ul>'+lines(r.ing).map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ul></div>';
-    if(lines(r.steps).length)h+='<div class="sec"><h3>วิธีชง</h3><ol>'+lines(r.steps).map(function(x){return '<li><span>'+esc(x)+'</span></li>'}).join('')+'</ol></div>';
-    if(lines(r.note).length)h+='<div class="sec"><h3>หมายเหตุ</h3><div>'+lines(r.note).map(esc).join('<br>')+'</div></div>'
-  }
-  h+='<div class="row"><button class="bt" id="vc">ปิด</button><button class="bt pri" id="ve">✏️ '+(r?'แก้ไขสูตร':'เพิ่มสูตร')+'</button></div>';
-  open_(h);$('vc').onclick=close_;$('ve').onclick=function(){edit(id)}
+function sync(){
+  if(!G)return;
+  var cs=document.querySelectorAll('[data-c]'),i;
+  for(i=0;i<cs.length;i++)if(cs[i].tagName==='INPUT')G.cols[+cs[i].getAttribute('data-c')]=cs[i].value;
+  var ns=document.querySelectorAll('[data-n]');
+  for(i=0;i<ns.length;i++)G.rows[+ns[i].getAttribute('data-n')].n=ns[i].value;
+  var vs=document.querySelectorAll('[data-v]');
+  for(i=0;i<vs.length;i++){var p=vs[i].getAttribute('data-v').split(',');G.rows[+p[0]].v[+p[1]]=vs[i].value}
+}
+function grid(){
+  var h='<div class="sc"><table class="ge"><thead><tr><th><input value="ส่วนผสม" disabled></th>';
+  G.cols.forEach(function(c,j){h+='<th><input data-c="'+j+'" value="'+esc(c)+'" placeholder="เช่น หวาน 50%"></th>'});
+  h+='<th></th></tr></thead><tbody>';
+  G.rows.forEach(function(r,i){
+    h+='<tr><td><input data-n="'+i+'" value="'+esc(r.n)+'" placeholder="ชื่อส่วนผสม"></td>';
+    G.cols.forEach(function(c,j){h+='<td><input data-v="'+i+','+j+'" value="'+esc((r.v||[])[j]||'')+'" placeholder="เช่น 30 ml"></td>'});
+    h+='<td><button class="x" data-dr="'+i+'" title="ลบแถว">✕</button></td></tr>'});
+  h+='<tr><td></td>';
+  G.cols.forEach(function(c,j){h+='<td><button class="x" data-dc="'+j+'" title="ลบคอลัมน์" style="font-size:.7rem;width:auto;padding:4px 8px;border-radius:10px">ลบคอลัมน์</button></td>'});
+  h+='<td></td></tr></tbody></table></div><div class="ad"><button class="bt" id="ar">+ เพิ่มแถว</button>'+(G.cols.length<6?'<button class="bt" id="ac">+ เพิ่มคอลัมน์</button>':'')+'</div>';
+  $('gw').innerHTML=h;
+  $('ar').onclick=function(){sync();G.rows.push({n:'',v:[]});grid()};
+  if($('ac'))$('ac').onclick=function(){sync();G.cols.push('');grid()};
+  Array.prototype.forEach.call(document.querySelectorAll('[data-dr]'),function(b){b.onclick=function(){sync();G.rows.splice(+b.getAttribute('data-dr'),1);grid()}});
+  Array.prototype.forEach.call(document.querySelectorAll('[data-dc]'),function(b){b.onclick=function(){sync();var j=+b.getAttribute('data-dc');G.cols.splice(j,1);G.rows.forEach(function(r){(r.v||[]).splice(j,1)});grid()}})
 }
 function edit(id){
   var d=find(id)||{name:'สูตรใหม่'},r=REC[id]||{},cu=id.slice(0,2)==='c_';
-  open_('<h2>'+esc(d.name)+'</h2>'+(cu?'<label>ชื่อสูตร</label><input id="en" value="'+esc(r.name)+'">':'')+'<label>ส่วนผสม (1 บรรทัดต่อ 1 อย่าง เช่น กาแฟ 2 ช็อต)</label><textarea id="e1">'+esc(r.ing)+'</textarea><label>วิธีชง (1 บรรทัดต่อ 1 ขั้นตอน)</label><textarea id="e2">'+esc(r.steps)+'</textarea><label>หมายเหตุ (ถ้ามี)</label><textarea id="e3" style="min-height:70px">'+esc(r.note)+'</textarea><div class="err" id="ee"></div><div class="row"><button class="bt" id="ec">ยกเลิก</button><button class="bt pri" id="es">บันทึก</button></div>'+(cu&&REC[id]?'<div class="row"><button class="bt" id="ed" style="color:#b3261e">🗑 ลบสูตรนี้</button></div>':''));
-  $('ec').onclick=function(){if(REC[id])view(id);else close_()};
-  if($('ed'))$('ed').onclick=function(){if(!confirm('ลบสูตรนี้?'))return;fetch('/api/drink-recipes',{method:'POST',headers:auth(),body:JSON.stringify({id:id,del:true})}).then(function(){delete REC[id];draw();close_()})};
+  var t=r.rows?{cols:(r.cols||[]).slice(),rows:r.rows.map(function(x){return{n:x.n,v:(x.v||[]).slice()}})}:(r.ing?{cols:DEFCOLS.slice(),rows:lines(r.ing).map(function(x){return{n:x,v:[]}})}:{cols:DEFCOLS.slice(),rows:[{n:'',v:[]},{n:'',v:[]},{n:'',v:[]}]});
+  G=t;
+  open_('<h2>'+esc(d.name)+'</h2>'+(cu?'<label>ชื่อสูตร</label><input id="en" value="'+esc(r.name)+'">':'')+'<label>ตารางส่วนผสม (แต่ละคอลัมน์ = ระดับความหวาน/ขนาด)</label><div id="gw"></div><label>วิธีชง (1 บรรทัดต่อ 1 ขั้นตอน)</label><textarea id="e2">'+esc(r.steps)+'</textarea><label>หมายเหตุ (ถ้ามี)</label><textarea id="e3" style="min-height:60px">'+esc(r.note)+'</textarea><div class="err" id="ee"></div><div class="row"><button class="bt" id="ec">ยกเลิก</button><button class="bt pri" id="es">บันทึก</button></div>'+(REC[id]?'<div class="row"><button class="bt" id="ed" style="color:#b3261e">🗑 ลบสูตรนี้</button></div>':''));
+  grid();
+  $('ec').onclick=function(){G=null;close_()};
+  if($('ed'))$('ed').onclick=function(){if(!confirm('ลบสูตรนี้?'))return;fetch('/api/drink-recipes',{method:'POST',headers:auth(),body:JSON.stringify({id:id,del:true})}).then(function(){delete REC[id];G=null;draw();close_()})};
   $('es').onclick=function(){
-    var body={id:id,ing:$('e1').value,steps:$('e2').value,note:$('e3').value};if(cu)body.name=$('en').value;
+    sync();
+    var cols=G.cols.map(function(c){return String(c||'').trim()});
+    var body={id:id,cols:cols,rows:G.rows,steps:$('e2').value,note:$('e3').value};if(cu)body.name=$('en').value;
     fetch('/api/drink-recipes',{method:'POST',headers:auth(),body:JSON.stringify(body)}).then(function(r2){return r2.json().then(function(j){return{ok:r2.ok,j:j}})}).then(function(x){
       if(!x.ok){$('ee').textContent=x.j.error||'บันทึกไม่สำเร็จ';return}
-      if(cu||body.ing.trim()||body.steps.trim()||body.note.trim())REC[id]={ing:body.ing,steps:body.steps,note:body.note,name:body.name};else delete REC[id];
-      draw();view(id)
+      G=null;load();close_()
     }).catch(function(){$('ee').textContent='บันทึกไม่สำเร็จ ลองใหม่'})
   }
 }
