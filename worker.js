@@ -438,6 +438,19 @@ async function drinkRoutes(env, request, p, admin) {
     await pushAll(env, JSON.stringify({ title: '🥤 ออเดอร์เครื่องดื่มใหม่ #' + no, body: items.map(x => x.name + (x.sweet != null ? (x.sweet === 0 ? ' ไม่หวาน' : ' หวาน' + x.sweet + '%') : '') + ' x' + x.qty).join(', ') + ' • ' + total + ' บาท • ' + name, tag: 'drink', url: '/drinks/orders' }), new URL(request.url).origin).catch(() => {});
     return json({ ok: true, no, total });
   }
+  if (p === '/api/drink-recipes') {
+    if (!admin) return json({ error: 'unauthorized' }, 401);
+    if (request.method === 'GET') return json({ drinks: (await drinkMenu(env.DB)).drinks, recipes: (await getKey(env.DB, 'drinkRecipes')) || {} });
+    if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
+    const b = await request.json().catch(() => ({}));
+    const id = String(b.id || '').slice(0, 60);
+    if (!id) return json({ error: 'bad id' }, 400);
+    const rec = (await getKey(env.DB, 'drinkRecipes')) || {};
+    const r = { ing: String(b.ing || '').slice(0, 1500), steps: String(b.steps || '').slice(0, 3000), note: String(b.note || '').slice(0, 600) };
+    if (!r.ing.trim() && !r.steps.trim() && !r.note.trim()) delete rec[id]; else rec[id] = r;
+    await setKey(env.DB, 'drinkRecipes', rec);
+    return json({ ok: true });
+  }
   if (p === '/api/drink-orders/delete' && request.method === 'POST') {
     if (!admin) return json({ error: 'unauthorized' }, 401);
     const b = await request.json().catch(() => ({}));
@@ -460,6 +473,107 @@ async function drinkRoutes(env, request, p, admin) {
   }
   return null;
 }
+
+const RECIPES_HTML = `<!DOCTYPE html>
+<html lang="th"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#6c6f57"><meta name="robots" content="noindex, nofollow">
+<title>สูตรชงเครื่องดื่ม • ส้มส้มคอฟฟี่</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+:root{--bg:#f6eee8;--card:#fbf6f2;--line:#e4d4c6;--ink:#47372c;--mut:#8a7565;--sage:#6c6f57;--sage-d:#575a45;--serif:'Noto Serif Thai','Noto Sans Thai',Georgia,serif}
+*{box-sizing:border-box;margin:0}
+body{font-family:'Noto Sans Thai',Tahoma,system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.55;padding-bottom:40px}
+button,a{font:inherit;cursor:pointer;color:inherit}
+.wrap{max-width:900px;margin:0 auto;padding:0 16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 0 10px}
+h1{font-family:var(--serif);font-size:1.25rem}
+.bt{border:1.5px solid var(--line);background:var(--card);border-radius:99px;padding:8px 16px;font-size:.84rem;font-weight:600;text-decoration:none;display:inline-block}
+.bt.pri{background:var(--sage);border-color:var(--sage);color:#fff}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tab{white-space:nowrap;padding:8px 18px;border-radius:99px;border:1.5px solid var(--line);background:var(--card);font-size:.84rem;font-weight:600}
+.tab.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.it{background:#fff;border:2px solid var(--line);border-radius:18px;padding:14px;text-align:left;display:flex;flex-direction:column;gap:4px}
+.it b{font-size:1rem}.it small{color:var(--mut);font-size:.76rem}
+.it .st{font-size:.72rem;font-weight:600;color:var(--sage-d)}.it .st.no{color:#b0a090}
+.sheet{position:fixed;inset:0;background:rgba(40,30,22,.5);display:none;align-items:flex-end;justify-content:center;z-index:50}
+.sheet.on{display:flex}
+.panel{background:var(--bg);width:100%;max-width:760px;max-height:92vh;overflow:auto;border-radius:24px 24px 0 0;padding:20px 20px 28px}
+.panel h2{font-family:var(--serif);font-size:1.3rem}
+.sec{margin-top:14px;background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:12px 14px}
+.sec h3{font-size:.82rem;color:var(--sage-d);margin-bottom:6px}
+.sec ul{list-style:none;padding:0}.sec li{padding:5px 0;border-bottom:1px dashed var(--line);font-size:1.02rem}.sec li:last-child{border:0}
+.sec ol{padding-left:0;list-style:none;counter-reset:n}.sec ol li{counter-increment:n;display:flex;gap:10px;font-size:1.02rem}
+.sec ol li:before{content:counter(n);flex:none;width:26px;height:26px;border-radius:50%;background:var(--sage);color:#fff;display:grid;place-items:center;font-size:.8rem;font-weight:700;margin-top:2px}
+textarea,input{width:100%;font:inherit;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff;color:var(--ink)}
+textarea{min-height:110px;resize:vertical}
+label{display:block;font-size:.82rem;font-weight:600;color:var(--sage-d);margin:12px 0 4px}
+.err{color:#b3261e;font-size:.82rem;min-height:1em;margin-top:6px}
+.row{display:flex;gap:10px;margin-top:16px}.row .bt{flex:1;text-align:center;padding:12px}
+.empty{color:var(--mut);padding:16px 0;text-align:center}
+</style></head><body>
+<div class="wrap">
+<header><h1>📖 สูตรชงเครื่องดื่ม</h1><a class="bt" href="/drinks/orders">← ออเดอร์</a></header>
+<div class="tabs" id="tabs"></div>
+<div class="list" id="list"></div>
+<div class="empty" id="empty" style="display:none">ยังไม่มีรายการเครื่องดื่ม</div>
+</div>
+<div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
+<script>
+var $=function(i){return document.getElementById(i)};
+var NL=String.fromCharCode(10),TOKEN='',DR=[],REC={},CAT='all';
+function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function lines(t){return String(t||'').split(NL).map(function(x){return x.trim()}).filter(Boolean)}
+function auth(){return{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'}}
+function open_(h){$('panel').innerHTML=h;$('sheet').classList.add('on')}
+function close_(){$('sheet').classList.remove('on')}
+$('sheet').onclick=function(e){if(e.target===$('sheet'))close_()};
+function login(){
+  open_('<h2>เข้าสู่ระบบ</h2><label>รหัสผ่านผู้ดูแล</label><input id="pw" type="password" autocomplete="current-password"><div class="err" id="pe"></div><div class="row"><button class="bt pri" id="pg">เข้าสู่ระบบ</button></div>');
+  var go=function(){fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})}).then(function(x){if(!x.ok){$('pe').textContent=x.j.error||'เข้าสู่ระบบไม่สำเร็จ';return}TOKEN=x.j.token;try{localStorage.setItem('drk_tok',JSON.stringify({t:TOKEN,exp:Date.now()+11*3600*1000}))}catch(e){}close_();load()})};
+  $('pg').onclick=go;$('pw').onkeydown=function(e){if(e.key==='Enter')go()}
+}
+function load(){
+  fetch('/api/drink-recipes',{headers:auth()}).then(function(r){if(r.status===401){TOKEN='';try{localStorage.removeItem('drk_tok')}catch(e){}login();return null}return r.json()}).then(function(j){if(!j)return;DR=j.drinks||[];REC=j.recipes||{};draw()})
+}
+function draw(){
+  var cats=['all'];DR.forEach(function(d){if(cats.indexOf(d.cat)<0)cats.push(d.cat)});
+  $('tabs').innerHTML=cats.map(function(c){return '<button class="tab'+(c===CAT?' on':'')+'" data-c="'+esc(c)+'">'+(c==='all'?'ทั้งหมด':esc(c))+'</button>'}).join('');
+  Array.prototype.forEach.call($('tabs').children,function(b){b.onclick=function(){CAT=b.getAttribute('data-c');draw()}});
+  var l=DR.filter(function(d){return CAT==='all'||d.cat===CAT});
+  $('empty').style.display=l.length?'none':'block';
+  $('list').innerHTML=l.map(function(d){var has=!!REC[d.id];return '<button class="it" data-id="'+esc(d.id)+'"><b>'+esc(d.name)+'</b><small>'+esc(d.cat)+'</small><span class="st'+(has?'':' no')+'">'+(has?'✓ มีสูตรแล้ว':'ยังไม่มีสูตร')+'</span></button>'}).join('');
+  Array.prototype.forEach.call($('list').children,function(b){b.onclick=function(){view(b.getAttribute('data-id'))}})
+}
+function find(id){return DR.filter(function(d){return d.id===id})[0]}
+function view(id){
+  var d=find(id),r=REC[id];if(!d)return;
+  var h='<h2>'+esc(d.name)+'</h2>';
+  if(!r){h+='<div class="empty">ยังไม่มีสูตรของเมนูนี้</div>'}
+  else{
+    if(lines(r.ing).length)h+='<div class="sec"><h3>ส่วนผสม</h3><ul>'+lines(r.ing).map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ul></div>';
+    if(lines(r.steps).length)h+='<div class="sec"><h3>วิธีชง</h3><ol>'+lines(r.steps).map(function(x){return '<li><span>'+esc(x)+'</span></li>'}).join('')+'</ol></div>';
+    if(lines(r.note).length)h+='<div class="sec"><h3>หมายเหตุ</h3><div>'+lines(r.note).map(esc).join('<br>')+'</div></div>'
+  }
+  h+='<div class="row"><button class="bt" id="vc">ปิด</button><button class="bt pri" id="ve">✏️ '+(r?'แก้ไขสูตร':'เพิ่มสูตร')+'</button></div>';
+  open_(h);$('vc').onclick=close_;$('ve').onclick=function(){edit(id)}
+}
+function edit(id){
+  var d=find(id),r=REC[id]||{};
+  open_('<h2>'+esc(d.name)+'</h2><label>ส่วนผสม (1 บรรทัดต่อ 1 อย่าง เช่น กาแฟ 2 ช็อต)</label><textarea id="e1">'+esc(r.ing)+'</textarea><label>วิธีชง (1 บรรทัดต่อ 1 ขั้นตอน)</label><textarea id="e2">'+esc(r.steps)+'</textarea><label>หมายเหตุ (ถ้ามี)</label><textarea id="e3" style="min-height:70px">'+esc(r.note)+'</textarea><div class="err" id="ee"></div><div class="row"><button class="bt" id="ec">ยกเลิก</button><button class="bt pri" id="es">บันทึก</button></div>');
+  $('ec').onclick=function(){view(id)};
+  $('es').onclick=function(){
+    var body={id:id,ing:$('e1').value,steps:$('e2').value,note:$('e3').value};
+    fetch('/api/drink-recipes',{method:'POST',headers:auth(),body:JSON.stringify(body)}).then(function(r2){return r2.json().then(function(j){return{ok:r2.ok,j:j}})}).then(function(x){
+      if(!x.ok){$('ee').textContent=x.j.error||'บันทึกไม่สำเร็จ';return}
+      if(body.ing.trim()||body.steps.trim()||body.note.trim())REC[id]={ing:body.ing,steps:body.steps,note:body.note};else delete REC[id];
+      draw();view(id)
+    }).catch(function(){$('ee').textContent='บันทึกไม่สำเร็จ ลองใหม่'})
+  }
+}
+try{var sv=JSON.parse(localStorage.getItem('drk_tok')||'null');if(sv&&sv.exp>Date.now())TOKEN=sv.t}catch(e){}
+if(TOKEN)load();else login();
+</script></body></html>`;
 let _drinkLogo = '';
 function drinksPage(owner) {
   if (!_drinkLogo) { const m = HTML.match(/<img src="(data:image\/webp;base64,[A-Za-z0-9+\/=]+)"[^>]*class="brand-logo"/); _drinkLogo = m ? m[1] : ''; }
@@ -539,7 +653,7 @@ footer{text-align:center;padding:18px 0;color:var(--mut);font-size:.78rem}
 <div class="empty" id="empty" style="display:none">กำลังโหลดเมนู...</div>
 <footer><span id="contact"></span><br><button class="ghost" id="ownerBtn">สำหรับเจ้าของร้าน</button></footer>
 </div>
-<div id="owner" style="display:none"><div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 12px"><h2 style="font-family:var(--serif)">🥤 ออเดอร์เครื่องดื่ม</h2><button class="ghost" id="backBtn">← กลับหน้าร้าน</button></div><div id="olist"></div></div>
+<div id="owner" style="display:none"><div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 12px"><h2 style="font-family:var(--serif)">🥤 ออเดอร์เครื่องดื่ม</h2><span style="display:flex;gap:8px"><a class="ghost" href="/drinks/recipes" style="text-decoration:none;display:inline-block">📖 สูตรชงเครื่องดื่ม</a><button class="ghost" id="backBtn">← กลับหน้าร้าน</button></span></div><div id="olist"></div></div>
 </div>
 <div class="bar" id="bar"><div class="in"><div class="t"><small id="cnt">ยังไม่ได้เลือก</small><b id="tot">0 บาท</b></div><button class="go" id="goBtn" disabled>สั่งเครื่องดื่ม</button></div></div>
 <div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
@@ -745,6 +859,7 @@ export default {
     if (p === '/sw.js') return new Response(SW_JS, { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' } });
     if (p === '/book.webmanifest') return new Response(MANIFEST_BOOK, { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8' } });
     if (p === '/drinks.webmanifest') return new Response(MANIFEST_DRINKS, { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8' } });
+    if (p === '/drinks/recipes' || p === '/drinks/recipes/') return new Response(request.method === 'HEAD' ? null : RECIPES_HTML, { headers: PAGE_HEADERS });
     if (p === '/drinks' || p === '/drinks/') return new Response(request.method === 'HEAD' ? null : drinksPage(), { headers: PAGE_HEADERS });
     if (p === '/drinks/orders' || p === '/drinks/orders/') return new Response(request.method === 'HEAD' ? null : drinksPage(true), { headers: PAGE_HEADERS });
     if (p === '/book' || p === '/book/') return new Response(request.method === 'HEAD' ? null : bookPage(), { headers: PAGE_HEADERS });
