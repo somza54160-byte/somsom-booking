@@ -486,7 +486,7 @@ const RECIPES_HTML = `<!DOCTYPE html>
 *{box-sizing:border-box;margin:0}
 body{font-family:'Noto Sans Thai',Tahoma,system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.55;padding-bottom:40px}
 button,a{font:inherit;cursor:pointer;color:inherit}
-.wrap{max-width:900px;margin:0 auto;padding:0 16px}
+.wrap{max-width:1100px;margin:0 auto;padding:0 16px}
 header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 0 10px}
 h1{font-family:var(--serif);font-size:1.25rem}
 .bt{border:1.5px solid var(--line);background:var(--card);border-radius:99px;padding:8px 16px;font-size:.84rem;font-weight:600;text-decoration:none;display:inline-block}
@@ -513,12 +513,21 @@ label{display:block;font-size:.82rem;font-weight:600;color:var(--sage-d);margin:
 .err{color:#b3261e;font-size:.82rem;min-height:1em;margin-top:6px}
 .row{display:flex;gap:10px;margin-top:16px}.row .bt{flex:1;text-align:center;padding:12px}
 .empty{color:var(--mut);padding:16px 0;text-align:center}
+.tw{background:#fff;border:1.5px solid var(--line);border-radius:16px;overflow:hidden}
+table{width:100%;border-collapse:collapse;font-size:.95rem}
+thead th{background:var(--sage);color:#fff;text-align:left;padding:10px 12px;font-size:.82rem;font-weight:600;position:sticky;top:0}
+tbody td{padding:10px 12px;border-top:1px solid var(--line);vertical-align:top}
+tbody tr{cursor:pointer}tbody tr:nth-child(even){background:#fbf6f2}tbody tr:active{background:#f1ddd2}
+td.nm{font-weight:700;white-space:nowrap}td.nm small{display:block;color:var(--mut);font-weight:400;font-size:.72rem}
+td ul,td ol{margin:0;padding-left:18px}td li{padding:1px 0}
+td.no{color:#b0a090;font-size:.85rem}
+@media(max-width:640px){table{font-size:.86rem}thead th,tbody td{padding:8px}td.nm{white-space:normal;min-width:84px}}
 </style></head><body>
 <div class="wrap">
 <header><h1>📖 สูตรชงเครื่องดื่ม</h1><a class="bt" href="/drinks/orders">← ออเดอร์</a></header>
 <button class="bt pri" id="addBtn" style="width:100%;padding:12px;margin-bottom:12px">+ เพิ่มสูตรใหม่</button>
 <div class="tabs" id="tabs"></div>
-<div class="list" id="list"></div>
+<div class="tw"><table><thead><tr><th style="width:18%">เมนู</th><th style="width:32%">ส่วนผสม</th><th>วิธีชง</th><th style="width:16%">หมายเหตุ</th></tr></thead><tbody id="list"></tbody></table></div>
 <div class="empty" id="empty" style="display:none">ยังไม่มีรายการเครื่องดื่ม</div>
 </div>
 <div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
@@ -546,7 +555,9 @@ function draw(){
   Array.prototype.forEach.call($('tabs').children,function(b){b.onclick=function(){CAT=b.getAttribute('data-c');draw()}});
   var l=all_().filter(function(d){return CAT==='all'||d.cat===CAT});
   $('empty').style.display=l.length?'none':'block';
-  $('list').innerHTML=l.map(function(d){var has=!!REC[d.id];return '<button class="it" data-id="'+esc(d.id)+'"><b>'+esc(d.name)+'</b><small>'+esc(d.cat)+'</small><span class="st'+(has?'':' no')+'">'+(has?'✓ มีสูตรแล้ว':'ยังไม่มีสูตร')+'</span></button>'}).join('');
+  $('list').innerHTML=l.map(function(d){var r=REC[d.id],h='<tr data-id="'+esc(d.id)+'"><td class="nm">'+esc(d.name)+'<small>'+esc(d.cat)+'</small></td>';
+    if(!r||(!lines(r.ing).length&&!lines(r.steps).length))return h+'<td class="no" colspan="3">ยังไม่มีสูตร — แตะเพื่อเพิ่ม</td></tr>';
+    return h+'<td><ul>'+lines(r.ing).map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ul></td><td><ol>'+lines(r.steps).map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ol></td><td>'+lines(r.note).map(esc).join('<br>')+'</td></tr>'}).join('');
   Array.prototype.forEach.call($('list').children,function(b){b.onclick=function(){view(b.getAttribute('data-id'))}})
 }
 function find(id){return all_().filter(function(d){return d.id===id})[0]}
