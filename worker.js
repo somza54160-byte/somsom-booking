@@ -334,13 +334,15 @@ const SW_JS = `self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(clients.claim()));
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data.json(); } catch (_) {}
-  e.waitUntil(self.registration.showNotification(d.title || 'คิวใหม่', { body: d.body || '', icon: '/icon-192.png', badge: '/icon-192.png', tag: d.tag || 'newq', renotify: true, requireInteraction: !!d.url, vibrate: [300, 150, 300], data: { id: d.qid || '', url: d.url || '' } }));
+  e.waitUntil(self.registration.showNotification(d.title || 'คิวใหม่', { body: d.body || '', icon: '/icon-192.png', badge: '/icon-192.png', tag: d.tag || 'newq', renotify: true, requireInteraction: !!d.url, vibrate: [300, 150, 300], actions: d.oid ? [{ action: 'accept', title: '✅ รับออเดอร์' }] : [], data: { id: d.qid || '', url: d.url || '', oid: d.oid || '' } }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const id = (e.notification.data && e.notification.data.id) || '';
   const go = (e.notification.data && e.notification.data.url) || '';
-  if (go) { e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => { for (const c of l) { if (c.url.indexOf(go) >= 0 && 'focus' in c) return c.focus(); } return clients.openWindow(go); })); return; }
+  const oid = (e.notification.data && e.notification.data.oid) || '';
+  const acc = e.action === 'accept' && oid;
+  if (go) { e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => { for (const c of l) { if (c.url.indexOf(go) >= 0 && 'focus' in c) { if (acc) c.postMessage({ type: 'accept', id: oid }); return c.focus(); } } return clients.openWindow(acc ? go + '?accept=' + encodeURIComponent(oid) : go); })); return; }
   e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => { for (const c of l) { if ('focus' in c) { c.postMessage({ type: 'openq', id }); return c.focus(); } } return clients.openWindow('/' + (id ? '?q=' + encodeURIComponent(id) : '')); }));
 });`;
 
@@ -435,7 +437,7 @@ async function drinkRoutes(env, request, p, admin) {
     list.unshift(order);
     await setKey(env.DB, 'drinkOrders', list.slice(0, 300));
     await tgText(env, '🥤 ออเดอร์เครื่องดื่มใหม่ #' + no + '\n' + items.map(x => '• ' + x.name + (x.sweet != null ? ' (' + (x.sweet === 0 ? 'ไม่หวาน 0%' : 'หวาน ' + x.sweet + '%') + ')' : '') + ' x' + x.qty).join('\n') + '\nรวม ' + total + ' บาท\nชื่อ: ' + name + ' โทร ' + phone + (order.note ? '\nหมายเหตุ: ' + order.note : ''));
-    await pushAll(env, JSON.stringify({ title: '🥤 ออเดอร์เครื่องดื่มใหม่ #' + no, body: items.map(x => x.name + (x.sweet != null ? (x.sweet === 0 ? ' ไม่หวาน' : ' หวาน' + x.sweet + '%') : '') + ' x' + x.qty).join(', ') + ' • ' + total + ' บาท • ' + name, tag: 'drink', url: '/drinks/orders' }), new URL(request.url).origin).catch(() => {});
+    await pushAll(env, JSON.stringify({ title: '🥤 ออเดอร์เครื่องดื่มใหม่ #' + no, body: items.map(x => x.name + (x.sweet != null ? (x.sweet === 0 ? ' ไม่หวาน' : ' หวาน' + x.sweet + '%') : '') + ' x' + x.qty).join(', ') + ' • ' + total + ' บาท • ' + name, tag: 'drink', url: '/drinks/orders', oid: order.id }), new URL(request.url).origin).catch(() => {});
     return json({ ok: true, no, total });
   }
   if (p === '/api/drink-recipes') {
@@ -689,6 +691,8 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:var(--sage);box-s
 .sum div{display:flex;justify-content:space-between;padding:3px 0}.sum .tt{border-top:1px dashed #d8c6b4;margin-top:6px;padding-top:8px;font-weight:700}.sum .tt b{color:var(--cara);font-family:var(--serif);font-size:1.15rem}
 .err{color:#b3261e;font-size:.84rem;margin-top:8px;min-height:1.2em}
 .ghost{color:var(--mut);font-size:.8rem;text-decoration:underline;padding:10px}
+.accbtn{display:block;width:100%;margin-top:10px;padding:14px;border-radius:14px;background:#2e8b57;color:#fff;font-weight:700;font-size:1.05rem;box-shadow:0 4px 12px rgba(46,139,87,.3)}
+.accbtn:active{transform:scale(.98)}
 .ok{text-align:center;padding:10px 0}.ok .no{font-family:var(--serif);font-size:2.6rem;color:var(--sage);font-weight:700}
 .ord{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:12px 14px;margin-bottom:10px;font-size:.88rem}
 .ord.new{border-color:var(--cara)}.ord.done,.ord.cancel{opacity:.6}
@@ -772,7 +776,7 @@ fetch('/api/drink-menu').then(function(r){return r.json()}).then(function(j){MEN
 if(SHOP.shopName)$('shopname').textContent=SHOP.shopName;if(SHOP.hours)$('hrs').textContent='☕ เปิด '+SHOP.hours;
 if(SHOP.phone)$('contact').textContent='โทรสอบถาม '+SHOP.phone;render()}).catch(function(){$('empty').textContent='โหลดเมนูไม่สำเร็จ ลองรีเฟรชหน้า'});
 /* ---- มุมเจ้าของร้าน ---- */
-var PUSH='',LAB={new:'ใหม่',cancel:'ยกเลิก'},timer=0,SEEN=null,ALL=false,SOUND=true,AC=null,ALERTING=0,ORDERS=[];
+var PUSH='',LAB={new:'ใหม่',making:'รับแล้ว',cancel:'ยกเลิก'},timer=0,SEEN=null,ALL=false,SOUND=true,AC=null,ALERTING=0,ORDERS=[];
 function timeStr(ts){var d=new Date(ts);return d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})+' น.'}
 function audio(){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state!=='running')AC.resume()}catch(e){}return AC}
 function beep(f,t,d){try{var o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=f;o.connect(g);g.connect(AC.destination);g.gain.setValueAtTime(0.0001,AC.currentTime+t);g.gain.exponentialRampToValueAtTime(0.5,AC.currentTime+t+0.02);g.gain.exponentialRampToValueAtTime(0.0001,AC.currentTime+t+d);o.start(AC.currentTime+t);o.stop(AC.currentTime+t+d+0.05)}catch(e){}}
@@ -794,7 +798,7 @@ var head='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><b
 +(PUSH==='off'?'<div class="sum" style="background:#fdeccf;cursor:pointer" data-push="1">📲 แตะที่นี่เพื่อ<b>เปิดแจ้งเตือนมือถือ</b> — จะเด้งเตือนแม้ปิดหน้านี้หรือล็อกจอ</div>':PUSH==='ios'?'<div class="sum" style="background:#fdeccf">📲 iPhone: กดปุ่มแชร์ → <b>เพิ่มลงหน้าจอโฮม</b> แล้วเปิดจากไอคอนนั้น จึงจะเปิดแจ้งเตือนได้</div>':PUSH==='on'?'<div class="sum" style="background:#e6efd9">✅ เปิดแจ้งเตือนมือถือแล้ว</div>':'')
 +(muted?'<div class="sum" style="background:#fdeccf;cursor:pointer" data-unlock="1">🔇 เบราว์เซอร์ยังไม่อนุญาตให้เล่นเสียง — แตะที่นี่หนึ่งครั้งเพื่อเปิดเสียงเตือน</div>':'')
 +(nw?'<div class="sum" style="background:#f6dccb"><b>มีออเดอร์ใหม่ '+nw+' รายการ</b></div>':'');
-$('olist').innerHTML=head+(l.length?l.map(function(o){return '<div class="ord '+esc(o.status)+'"><h4><span>#'+o.no+' · '+esc(o.name)+'</span><span style="color:var(--cara)">'+baht(o.total)+' ฿</span></h4><div style="color:var(--mut);font-size:.8rem">'+timeStr(o.ts)+' · โทร <a href="tel:'+esc(o.phone)+'">'+esc(o.phone)+'</a></div><div style="margin-top:6px">'+o.items.map(function(x){return esc(x.name)+(x.sweet!=null?' <span style="color:var(--cara);font-weight:600">('+(x.sweet===0?'ไม่หวาน 0%':'หวาน '+x.sweet+'%')+')</span>':'')+' x'+x.qty}).join('<br>')+'</div>'+(o.note?'<div style="margin-top:4px;color:#8a5a2b">📝 '+esc(o.note)+'</div>':'')+'<div class="st">'+Object.keys(LAB).map(function(s){return '<button class="'+(o.status===s?'on':'')+'" data-o="'+esc(o.id)+'" data-s="'+s+'">'+LAB[s]+'</button>'}).join('')+'<button style="margin-left:auto;border-color:#b3261e;color:#b3261e" data-del="'+esc(o.id)+'">🗑 ลบ</button></div></div>'}).join(''):'<div class="empty">'+(ALL?'ยังไม่มีออเดอร์':'ไม่มีออเดอร์ที่รอดำเนินการ')+'</div>')}
+$('olist').innerHTML=head+(l.length?l.map(function(o){return '<div class="ord '+esc(o.status)+'"><h4><span>#'+o.no+' · '+esc(o.name)+'</span><span style="color:var(--cara)">'+baht(o.total)+' ฿</span></h4><div style="color:var(--mut);font-size:.8rem">'+timeStr(o.ts)+' · โทร <a href="tel:'+esc(o.phone)+'">'+esc(o.phone)+'</a></div><div style="margin-top:6px">'+o.items.map(function(x){return esc(x.name)+(x.sweet!=null?' <span style="color:var(--cara);font-weight:600">('+(x.sweet===0?'ไม่หวาน 0%':'หวาน '+x.sweet+'%')+')</span>':'')+' x'+x.qty}).join('<br>')+'</div>'+(o.note?'<div style="margin-top:4px;color:#8a5a2b">📝 '+esc(o.note)+'</div>':'')+(o.status==='new'?'<button class="accbtn" data-o="'+esc(o.id)+'" data-s="making">✅ รับออเดอร์</button>':'')+'<div class="st">'+Object.keys(LAB).map(function(s){return '<button class="'+(o.status===s?'on':'')+'" data-o="'+esc(o.id)+'" data-s="'+s+'">'+LAB[s]+'</button>'}).join('')+'<button style="margin-left:auto;border-color:#b3261e;color:#b3261e" data-del="'+esc(o.id)+'">🗑 ลบ</button></div></div>'}).join(''):'<div class="empty">'+(ALL?'ยังไม่มีออเดอร์':'ไม่มีออเดอร์ที่รอดำเนินการ')+'</div>')}
 function loadOrders(){fetch('/api/drink-orders',{headers:{Authorization:'Bearer '+TOKEN}}).then(function(r){if(r.status===401){TOKEN='';try{localStorage.removeItem('drk_tok')}catch(e){}showOwner();return null}return r.json()}).then(function(j){if(!j)return;ORDERS=j.orders||[];
 var ids={};ORDERS.forEach(function(o){ids[o.id]=1});
 if(SEEN){var fresh=ORDERS.filter(function(o){return o.status==='new'&&!SEEN[o.id]});if(fresh.length)alertNew(fresh.length)}
@@ -808,13 +812,15 @@ else if(b.dataset.snd){SOUND=!SOUND;renderOrders()}
 else if(b.dataset.test){var s0=SOUND;SOUND=true;chime();SOUND=s0;renderOrders()}
 else if(b.dataset.push){enablePush()}
 else if(b.dataset.unlock){renderOrders()}});
+function acceptOrder(id){if(!id||!TOKEN)return;fetch('/api/drink-orders/status',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:JSON.stringify({id:id,status:'making'})}).then(loadOrders)}
+try{if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',function(e){if(e.data&&e.data.type==='accept')acceptOrder(e.data.id)})}catch(e){}
 function showOwner(){clearInterval(timer);
 if(!TOKEN){try{var sv=JSON.parse(localStorage.getItem('drk_tok')||'null');if(sv&&sv.exp>Date.now())TOKEN=sv.t}catch(e){}}
 if(!TOKEN){openSheet('<h3>สำหรับเจ้าของร้าน</h3><label>รหัสผ่านผู้ดูแล</label><input id="pw" type="password" autocomplete="current-password"><div class="err" id="pe"></div><div style="display:flex;gap:10px;margin-top:8px">'+(window.OWNER_ONLY?'':'<button class="ghost" id="pc">ยกเลิก</button>')+'<button class="go" id="pg" style="flex:1">เข้าสู่ระบบ</button></div>');
 if($('pc'))$('pc').onclick=closeSheet;
 var go=function(){audio();fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})}).then(function(x){if(!x.ok){$('pe').textContent=x.j.error||'เข้าสู่ระบบไม่สำเร็จ';return}TOKEN=x.j.token;try{localStorage.setItem('drk_tok',JSON.stringify({t:TOKEN,exp:Date.now()+11*3600*1000}))}catch(e){}closeSheet();showOwner()})};
 $('pg').onclick=go;$('pw').onkeydown=function(e){if(e.key==='Enter')go()};return}
-closeSheet();$('shop').style.display='none';$('bar').style.display='none';$('cartBtn').style.display='none';$('owner').style.display='block';SEEN=null;wake();pushInit();loadOrders();timer=setInterval(loadOrders,8000)}
+closeSheet();$('shop').style.display='none';$('bar').style.display='none';$('cartBtn').style.display='none';$('owner').style.display='block';SEEN=null;wake();pushInit();try{var qa=new URLSearchParams(location.search).get('accept');if(qa){acceptOrder(qa);history.replaceState(null,'',location.pathname)}}catch(e){}loadOrders();timer=setInterval(loadOrders,8000)}
 $('ownerBtn').onclick=showOwner;
 $('backBtn').onclick=function(){clearInterval(timer);$('owner').style.display='none';$('shop').style.display='block';$('bar').style.display='block';$('cartBtn').style.display=''};
 if(window.OWNER_ONLY)showOwner();
