@@ -446,8 +446,10 @@ async function drinkRoutes(env, request, p, admin) {
     const id = String(b.id || '').slice(0, 60);
     if (!id) return json({ error: 'bad id' }, 400);
     const rec = (await getKey(env.DB, 'drinkRecipes')) || {};
+    if (b.del) { delete rec[id]; await setKey(env.DB, 'drinkRecipes', rec); return json({ ok: true }); }
     const r = { ing: String(b.ing || '').slice(0, 1500), steps: String(b.steps || '').slice(0, 3000), note: String(b.note || '').slice(0, 600) };
-    if (!r.ing.trim() && !r.steps.trim() && !r.note.trim()) delete rec[id]; else rec[id] = r;
+    if (id.slice(0, 2) === 'c_') { r.name = String(b.name || '').trim().slice(0, 60); if (!r.name) return json({ error: 'กรุณาใส่ชื่อสูตร' }, 400); }
+    if (id.slice(0, 2) !== 'c_' && !r.ing.trim() && !r.steps.trim() && !r.note.trim()) delete rec[id]; else rec[id] = r;
     await setKey(env.DB, 'drinkRecipes', rec);
     return json({ ok: true });
   }
@@ -514,6 +516,7 @@ label{display:block;font-size:.82rem;font-weight:600;color:var(--sage-d);margin:
 </style></head><body>
 <div class="wrap">
 <header><h1>📖 สูตรชงเครื่องดื่ม</h1><a class="bt" href="/drinks/orders">← ออเดอร์</a></header>
+<button class="bt pri" id="addBtn" style="width:100%;padding:12px;margin-bottom:12px">+ เพิ่มสูตรใหม่</button>
 <div class="tabs" id="tabs"></div>
 <div class="list" id="list"></div>
 <div class="empty" id="empty" style="display:none">ยังไม่มีรายการเครื่องดื่ม</div>
@@ -536,16 +539,17 @@ function login(){
 function load(){
   fetch('/api/drink-recipes',{headers:auth()}).then(function(r){if(r.status===401){TOKEN='';try{localStorage.removeItem('drk_tok')}catch(e){}login();return null}return r.json()}).then(function(j){if(!j)return;DR=j.drinks||[];REC=j.recipes||{};draw()})
 }
+function all_(){var c=[];Object.keys(REC).forEach(function(k){if(k.slice(0,2)==='c_')c.push({id:k,name:REC[k].name||'(ไม่มีชื่อ)',cat:'สูตรอื่นๆ'})});return DR.concat(c)}
 function draw(){
-  var cats=['all'];DR.forEach(function(d){if(cats.indexOf(d.cat)<0)cats.push(d.cat)});
+  var cats=['all'];all_().forEach(function(d){if(cats.indexOf(d.cat)<0)cats.push(d.cat)});
   $('tabs').innerHTML=cats.map(function(c){return '<button class="tab'+(c===CAT?' on':'')+'" data-c="'+esc(c)+'">'+(c==='all'?'ทั้งหมด':esc(c))+'</button>'}).join('');
   Array.prototype.forEach.call($('tabs').children,function(b){b.onclick=function(){CAT=b.getAttribute('data-c');draw()}});
-  var l=DR.filter(function(d){return CAT==='all'||d.cat===CAT});
+  var l=all_().filter(function(d){return CAT==='all'||d.cat===CAT});
   $('empty').style.display=l.length?'none':'block';
   $('list').innerHTML=l.map(function(d){var has=!!REC[d.id];return '<button class="it" data-id="'+esc(d.id)+'"><b>'+esc(d.name)+'</b><small>'+esc(d.cat)+'</small><span class="st'+(has?'':' no')+'">'+(has?'✓ มีสูตรแล้ว':'ยังไม่มีสูตร')+'</span></button>'}).join('');
   Array.prototype.forEach.call($('list').children,function(b){b.onclick=function(){view(b.getAttribute('data-id'))}})
 }
-function find(id){return DR.filter(function(d){return d.id===id})[0]}
+function find(id){return all_().filter(function(d){return d.id===id})[0]}
 function view(id){
   var d=find(id),r=REC[id];if(!d)return;
   var h='<h2>'+esc(d.name)+'</h2>';
@@ -559,18 +563,20 @@ function view(id){
   open_(h);$('vc').onclick=close_;$('ve').onclick=function(){edit(id)}
 }
 function edit(id){
-  var d=find(id),r=REC[id]||{};
-  open_('<h2>'+esc(d.name)+'</h2><label>ส่วนผสม (1 บรรทัดต่อ 1 อย่าง เช่น กาแฟ 2 ช็อต)</label><textarea id="e1">'+esc(r.ing)+'</textarea><label>วิธีชง (1 บรรทัดต่อ 1 ขั้นตอน)</label><textarea id="e2">'+esc(r.steps)+'</textarea><label>หมายเหตุ (ถ้ามี)</label><textarea id="e3" style="min-height:70px">'+esc(r.note)+'</textarea><div class="err" id="ee"></div><div class="row"><button class="bt" id="ec">ยกเลิก</button><button class="bt pri" id="es">บันทึก</button></div>');
-  $('ec').onclick=function(){view(id)};
+  var d=find(id)||{name:'สูตรใหม่'},r=REC[id]||{},cu=id.slice(0,2)==='c_';
+  open_('<h2>'+esc(d.name)+'</h2>'+(cu?'<label>ชื่อสูตร</label><input id="en" value="'+esc(r.name)+'">':'')+'<label>ส่วนผสม (1 บรรทัดต่อ 1 อย่าง เช่น กาแฟ 2 ช็อต)</label><textarea id="e1">'+esc(r.ing)+'</textarea><label>วิธีชง (1 บรรทัดต่อ 1 ขั้นตอน)</label><textarea id="e2">'+esc(r.steps)+'</textarea><label>หมายเหตุ (ถ้ามี)</label><textarea id="e3" style="min-height:70px">'+esc(r.note)+'</textarea><div class="err" id="ee"></div><div class="row"><button class="bt" id="ec">ยกเลิก</button><button class="bt pri" id="es">บันทึก</button></div>'+(cu&&REC[id]?'<div class="row"><button class="bt" id="ed" style="color:#b3261e">🗑 ลบสูตรนี้</button></div>':''));
+  $('ec').onclick=function(){if(REC[id])view(id);else close_()};
+  if($('ed'))$('ed').onclick=function(){if(!confirm('ลบสูตรนี้?'))return;fetch('/api/drink-recipes',{method:'POST',headers:auth(),body:JSON.stringify({id:id,del:true})}).then(function(){delete REC[id];draw();close_()})};
   $('es').onclick=function(){
-    var body={id:id,ing:$('e1').value,steps:$('e2').value,note:$('e3').value};
+    var body={id:id,ing:$('e1').value,steps:$('e2').value,note:$('e3').value};if(cu)body.name=$('en').value;
     fetch('/api/drink-recipes',{method:'POST',headers:auth(),body:JSON.stringify(body)}).then(function(r2){return r2.json().then(function(j){return{ok:r2.ok,j:j}})}).then(function(x){
       if(!x.ok){$('ee').textContent=x.j.error||'บันทึกไม่สำเร็จ';return}
-      if(body.ing.trim()||body.steps.trim()||body.note.trim())REC[id]={ing:body.ing,steps:body.steps,note:body.note};else delete REC[id];
+      if(cu||body.ing.trim()||body.steps.trim()||body.note.trim())REC[id]={ing:body.ing,steps:body.steps,note:body.note,name:body.name};else delete REC[id];
       draw();view(id)
     }).catch(function(){$('ee').textContent='บันทึกไม่สำเร็จ ลองใหม่'})
   }
 }
+$('addBtn').onclick=function(){if(!TOKEN){login();return}edit('c_'+Date.now().toString(36))};
 try{var sv=JSON.parse(localStorage.getItem('drk_tok')||'null');if(sv&&sv.exp>Date.now())TOKEN=sv.t}catch(e){}
 if(TOKEN)load();else login();
 </script></body></html>`;
