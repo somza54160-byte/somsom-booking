@@ -524,7 +524,17 @@ async function drinkRoutes(env, request, p, admin) {
   }
   if (p === '/api/drink-recipes') {
     if (!admin) return json({ error: 'unauthorized' }, 401);
-    if (request.method === 'GET') return json({ drinks: (await drinkMenu(env.DB)).drinks, recipes: (await getKey(env.DB, 'drinkRecipes')) || {} });
+    if (request.method === 'GET') {
+      let recs = (await getKey(env.DB, 'drinkRecipes')) || {};
+      if ((await getKey(env.DB, 'drinkRecipesSeed')) !== 2) {
+        const mk = (name, tea) => ({ name, cols: ['ปริมาณ'], rows: [{ n: tea, v: ['100 g'] }, { n: 'น้ำร้อน', v: ['900 ml'] }], steps: 'ชั่งผงชา 100 g ใส่ในกา French Press (Winner)\nเทน้ำร้อน 95°C 900 ml\nแช่ชา 10 นาที', note: 'สูตรนี้ได้เบสชา 900 ml\nอุปกรณ์: กาชงกาแฟ French Press Winner' });
+        recs.c_base_thai = mk('เบสชาไทย 900 ml', 'ผงชาไทย');
+        recs.c_base_green = mk('เบสชาเขียว 900 ml', 'ผงชาเขียว');
+        await setKey(env.DB, 'drinkRecipes', recs);
+        await setKey(env.DB, 'drinkRecipesSeed', 2);
+      }
+      return json({ drinks: (await drinkMenu(env.DB)).drinks, recipes: recs });
+    }
     if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
     const b = await request.json().catch(() => ({}));
     const id = String(b.id || '').slice(0, 60);
