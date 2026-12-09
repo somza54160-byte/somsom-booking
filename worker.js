@@ -423,6 +423,31 @@ function recipeCost(rec, ingr, sweet) {
   }
   return { cost: Math.round(cost * 100) / 100, missing };
 }
+async function seedAll(db) {
+  const recs = (await getKey(db, 'drinkRecipes')) || {};
+  let ingr = (await getKey(db, 'drinkIngr')) || [];
+  let rc = false, ic = false;
+  if ((await getKey(db, 'drinkRecipesSeed')) !== 2) {
+    const mk = (name, tea) => ({ name, cols: ['ปริมาณ'], rows: [{ n: tea, v: ['100 g'] }, { n: 'น้ำร้อน', v: ['900 ml'] }], steps: 'ชั่งผงชา 100 g ใส่ในกา French Press (Winner)\nเทน้ำร้อน 95°C 900 ml\nแช่ชา 10 นาที', note: 'สูตรนี้ได้เบสชา 900 ml\nอุปกรณ์: กาชงกาแฟ French Press Winner' });
+    recs.c_base_thai = mk('เบสชาไทย 900 ml', 'ผงชาไทย');
+    recs.c_base_green = mk('เบสชาเขียว 900 ml', 'ผงชาเขียว');
+    await setKey(db, 'drinkRecipesSeed', 2); rc = true;
+  }
+  if (!(await getKey(db, 'drinkRecipesSeedE'))) {
+    if (!recs.c_espresso) recs.c_espresso = { name: 'เอสเปรสโซ 30 ml', cols: ['ปริมาณ'], rows: [{ n: 'เมล็ดกาแฟ', v: ['10 g'] }], steps: 'ใช้เมล็ดกาแฟ 10 g\nสกัดด้วยเครื่อง ULKA 07S ได้น้ำกาแฟ 30 ml', note: '1 ช็อต ได้น้ำกาแฟ 30 ml\nเครื่อง: ULKA 07S' };
+    await setKey(db, 'drinkRecipesSeedE', 1); rc = true;
+  }
+  if (rc) await setKey(db, 'drinkRecipes', recs);
+  if (!(await getKey(db, 'drinkIngrSeed'))) {
+    for (const [n, u] of [['ผงชาไทย', 'g'], ['ผงชาเขียว', 'g'], ['น้ำร้อน', 'ml']]) if (!ingr.some(x => normN(x.n) === normN(n))) ingr.push({ id: 'g' + Math.random().toString(36).slice(2, 8), n, price: 0, size: 1000, unit: u });
+    await setKey(db, 'drinkIngrSeed', 1); ic = true;
+  }
+  if (!(await getKey(db, 'drinkIngrSeedE'))) {
+    if (!ingr.some(x => normN(x.n) === normN('เมล็ดกาแฟ'))) ingr.push({ id: 'g' + Math.random().toString(36).slice(2, 8), n: 'เมล็ดกาแฟ', price: 0, size: 1000, unit: 'g' });
+    await setKey(db, 'drinkIngrSeedE', 1); ic = true;
+  }
+  if (ic) await setKey(db, 'drinkIngr', ingr);
+}
 function baseIngr(ingr, recs) {
   const out = [];
   for (const id of Object.keys(recs || {})) {
@@ -527,12 +552,11 @@ async function drinkRoutes(env, request, p, admin) {
     if (missing.length) { const ingrB = (await getKey(env.DB, 'drinkIngr')) || [], recB = (await getKey(env.DB, 'drinkRecipes')) || {};
     led = missing.map(o => ledgerEntry(o, costs, o.ts, ingrB, recB)).concat(led); await setKey(env.DB, 'drinkLedger', led.slice(0, 5000)); }
     let ingr = (await getKey(env.DB, 'drinkIngr')) || [];
+    await seedAll(env.DB);
+    ingr = (await getKey(env.DB, 'drinkIngr')) || [];
     const recs = (await getKey(env.DB, 'drinkRecipes')) || {};
-    if (!(await getKey(env.DB, 'drinkIngrSeed'))) {
-      for (const [n, u] of [['ผงชาไทย', 'g'], ['ผงชาเขียว', 'g'], ['น้ำร้อน', 'ml']]) if (!ingr.some(x => normN(x.n) === normN(n))) ingr.push({ id: 'g' + Math.random().toString(36).slice(2, 8), n, price: 0, size: 1000, unit: u });
-      await setKey(env.DB, 'drinkIngr', ingr);
-      await setKey(env.DB, 'drinkIngrSeed', 1);
-    }
+    await seedAll(env.DB);
+    ingr = (await getKey(env.DB, 'drinkIngr')) || [];
     const rname = {}, ryield = {};
     for (const id of Object.keys(recs)) { rname[id] = recs[id].name || ''; const m = String(recs[id].note || '').match(/(\d+)\s*ml/i); if (m && id.slice(0, 2) === 'c_') ryield[id] = Number(m[1]); }
     const bases = baseIngr(ingr, recs);
@@ -548,13 +572,8 @@ async function drinkRoutes(env, request, p, admin) {
     if (!admin) return json({ error: 'unauthorized' }, 401);
     if (request.method === 'GET') {
       let recs = (await getKey(env.DB, 'drinkRecipes')) || {};
-      if ((await getKey(env.DB, 'drinkRecipesSeed')) !== 2) {
-        const mk = (name, tea) => ({ name, cols: ['ปริมาณ'], rows: [{ n: tea, v: ['100 g'] }, { n: 'น้ำร้อน', v: ['900 ml'] }], steps: 'ชั่งผงชา 100 g ใส่ในกา French Press (Winner)\nเทน้ำร้อน 95°C 900 ml\nแช่ชา 10 นาที', note: 'สูตรนี้ได้เบสชา 900 ml\nอุปกรณ์: กาชงกาแฟ French Press Winner' });
-        recs.c_base_thai = mk('เบสชาไทย 900 ml', 'ผงชาไทย');
-        recs.c_base_green = mk('เบสชาเขียว 900 ml', 'ผงชาเขียว');
-        await setKey(env.DB, 'drinkRecipes', recs);
-        await setKey(env.DB, 'drinkRecipesSeed', 2);
-      }
+      await seedAll(env.DB);
+      recs = (await getKey(env.DB, 'drinkRecipes')) || {};
       return json({ drinks: (await drinkMenu(env.DB)).drinks, recipes: recs });
     }
     if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
