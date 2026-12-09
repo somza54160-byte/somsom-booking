@@ -405,6 +405,32 @@ async function drinkMenu(db) {
 }
 const MANIFEST_DRINKS = JSON.stringify({ name: 'ออเดอร์เครื่องดื่ม ส้มส้มคอฟฟี่', short_name: 'ออเดอร์เครื่องดื่ม', start_url: '/drinks/orders', scope: '/', display: 'standalone', background_color: '#f6eee8', theme_color: '#6c6f57', icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }] });
 const DRINK_STATUS = ['new', 'making', 'done', 'cancel'];
+function ingrUnit(i) { const p = Number(i.price), z = Number(i.size); return p >= 0 && z > 0 ? p / z : 0; }
+function normN(t) { return String(t || '').replace(/\s+/g, '').toLowerCase(); }
+function recipeCost(rec, ingr, sweet) {
+  if (!rec || !rec.rows || !rec.rows.length || !(rec.cols || []).length) return null;
+  let j = -1;
+  if (sweet != null) j = rec.cols.findIndex(c => { const m = String(c).match(/\d+/); return m && Number(m[0]) === sweet; });
+  if (j < 0 && rec.cols.length === 1) j = 0;
+  if (j < 0) return null;
+  let cost = 0; const missing = [];
+  for (const row of rec.rows) {
+    const q = parseFloat(String((row.v || [])[j] || '').replace(/,/g, ''));
+    if (!(q > 0)) continue;
+    const ing = ingr.find(x => normN(x.n) === normN(row.n));
+    if (!ing) { missing.push(row.n); continue; }
+    cost += q * ingrUnit(ing);
+  }
+  return { cost: Math.round(cost * 100) / 100, missing };
+}
+function ledgerEntry(o, costs, ts, ingr, recs) {
+  const items = (o.items || []).map(x => {
+    const rc = recipeCost((recs || {})[x.id], ingr || [], x.sweet);
+    const auto = rc && !rc.missing.length && rc.cost > 0;
+    return { id: x.id, name: x.name, qty: x.qty, price: x.price, cost: auto ? rc.cost : (Number(costs[x.id]) || 0), auto: !!auto };
+  });
+  return { oid: o.id, no: o.no, ts, total: o.total, cost: Math.round(items.reduce((s, x) => s + x.cost * x.qty, 0) * 100) / 100, items };
+}
 async function drinkRoutes(env, request, p, admin) {
   if (p === '/api/drink-menu' && request.method === 'GET') return json(await drinkMenu(env.DB));
   if (p === '/api/drink-orders') {
@@ -440,6 +466,62 @@ async function drinkRoutes(env, request, p, admin) {
     await pushAll(env, JSON.stringify({ title: '🥤 ออเดอร์เครื่องดื่มใหม่ #' + no, body: items.map(x => x.name + (x.sweet != null ? (x.sweet === 0 ? ' ไม่หวาน' : ' หวาน' + x.sweet + '%') : '') + ' x' + x.qty).join(', ') + ' • ' + total + ' บาท • ' + name, tag: 'drink', url: '/drinks/orders', oid: order.id }), new URL(request.url).origin).catch(() => {});
     return json({ ok: true, no, total });
   }
+  if (p === '/api/drink-acct') {
+    if (!admin) return json({ error: 'unauthorized' }, 401);
+    const costs = (await getKey(env.DB, 'drinkCosts')) || {};
+    let led = (await getKey(env.DB, 'drinkLedger')) || [];
+    let exps = (await getKey(env.DB, 'drinkExpenses')) || [];
+    if (request.method === 'POST') {
+      const b = await request.json().catch(() => ({}));
+      if (b.act === 'cost') {
+        const id = String(b.id || '').slice(0, 60), c = Number(b.cost);
+        if (!id || !(c >= 0) || c > 100000) return json({ error: 'ต้นทุนไม่ถูกต้อง' }, 400);
+        costs[id] = Math.round(c * 100) / 100;
+        await setKey(env.DB, 'drinkCosts', costs);
+        return json({ ok: true });
+      }
+      if (b.act === 'ingr') {
+        const ing = (await getKey(env.DB, 'drinkIngr')) || [];
+        const id = String(b.id || '').slice(0, 30), n = String(b.n || '').trim().slice(0, 60);
+        const price = Number(b.price), size = Number(b.size), unit = String(b.unit || 'ml').slice(0, 10);
+        if (!id || !n) return json({ error: 'ใส่ชื่อวัตถุดิบ' }, 400);
+        if (!(price >= 0) || !(size >= 0) || price > 1e7 || size > 1e9) return json({ error: 'ตัวเลขไม่ถูกต้อง' }, 400);
+        const row = { id, n, price, size, unit }, i = ing.findIndex(x => x.id === id);
+        if (i >= 0) ing[i] = row; else ing.push(row);
+        await setKey(env.DB, 'drinkIngr', ing.slice(0, 300));
+        return json({ ok: true });
+      }
+      if (b.act === 'delingr') {
+        const ing = (await getKey(env.DB, 'drinkIngr')) || [];
+        await setKey(env.DB, 'drinkIngr', ing.filter(x => x.id !== b.id));
+        return json({ ok: true });
+      }
+      if (b.act === 'addexp') {
+        const a = Number(b.a), n = String(b.n || '').trim().slice(0, 80), d = String(b.d || '');
+        if (!n || !(a > 0) || a > 10000000 || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return json({ error: 'กรอกวันที่ รายการ และจำนวนเงินให้ครบ' }, 400);
+        exps.unshift({ id: 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4), d, n, a: Math.round(a * 100) / 100 });
+        await setKey(env.DB, 'drinkExpenses', exps.slice(0, 3000));
+        return json({ ok: true });
+      }
+      if (b.act === 'delexp') {
+        await setKey(env.DB, 'drinkExpenses', exps.filter(x => x.id !== b.id));
+        return json({ ok: true });
+      }
+      return json({ error: 'bad action' }, 400);
+    }
+    const orders = (await getKey(env.DB, 'drinkOrders')) || [];
+    const missing = orders.filter(o => o.status === 'done' && !led.some(x => x.oid === o.id));
+    if (missing.length) { const ingrB = (await getKey(env.DB, 'drinkIngr')) || [], recB = (await getKey(env.DB, 'drinkRecipes')) || {};
+    led = missing.map(o => ledgerEntry(o, costs, o.ts, ingrB, recB)).concat(led); await setKey(env.DB, 'drinkLedger', led.slice(0, 5000)); }
+    const ingr = (await getKey(env.DB, 'drinkIngr')) || [], recs = (await getKey(env.DB, 'drinkRecipes')) || {};
+    const rcost = {};
+    for (const id of Object.keys(recs)) {
+      const r = recs[id];
+      if (!r || !r.rows || !r.rows.length || !(r.cols || []).length) continue;
+      rcost[id] = r.cols.map((c, j) => { const x = recipeCost({ cols: [c], rows: r.rows.map(w => ({ n: w.n, v: [(w.v || [])[j]] })) }, ingr, null); return { col: c, cost: x ? x.cost : 0, missing: x ? x.missing : [] }; });
+    }
+    return json({ ledger: led, costs, expenses: exps, ingr, rcost, drinks: (await drinkMenu(env.DB)).drinks });
+  }
   if (p === '/api/drink-recipes') {
     if (!admin) return json({ error: 'unauthorized' }, 401);
     if (request.method === 'GET') return json({ drinks: (await drinkMenu(env.DB)).drinks, recipes: (await getKey(env.DB, 'drinkRecipes')) || {} });
@@ -473,8 +555,17 @@ async function drinkRoutes(env, request, p, admin) {
     const list = (await getKey(env.DB, 'drinkOrders')) || [];
     const o = list.find(x => x.id === b.id);
     if (!o) return json({ error: 'not found' }, 404);
+    const was = o.status;
     o.status = b.status;
     await setKey(env.DB, 'drinkOrders', list);
+    let led = (await getKey(env.DB, 'drinkLedger')) || [];
+    if (b.status === 'done' && !led.some(x => x.oid === o.id)) {
+      const costs = (await getKey(env.DB, 'drinkCosts')) || {};
+      led.unshift(ledgerEntry(o, costs, Date.now(), (await getKey(env.DB, 'drinkIngr')) || [], (await getKey(env.DB, 'drinkRecipes')) || {}));
+      await setKey(env.DB, 'drinkLedger', led.slice(0, 5000));
+    } else if (was === 'done' && b.status !== 'done' && led.some(x => x.oid === o.id)) {
+      await setKey(env.DB, 'drinkLedger', led.filter(x => x.oid !== o.id));
+    }
     return json({ ok: true });
   }
   return null;
@@ -529,7 +620,7 @@ table.ge th input{background:var(--hd);font-weight:700}
 .ad{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}.ad .bt{padding:7px 14px}
 </style></head><body>
 <div class="wrap">
-<header><h1>📖 สูตรชงเครื่องดื่ม</h1><a class="bt" href="/drinks/orders">← ออเดอร์</a></header>
+<header><h1>📖 สูตรชงเครื่องดื่ม</h1><span style="display:flex;gap:8px"><a class="bt" href="/drinks/accounts">💰 บัญชี</a><a class="bt" href="/drinks/orders">← ออเดอร์</a></span></header>
 <button class="bt pri" id="addBtn" style="width:100%;padding:12px;margin-bottom:12px">+ เพิ่มสูตรใหม่</button>
 <div class="tabs" id="tabs"></div>
 <div id="list"></div>
@@ -629,6 +720,150 @@ $('addBtn').onclick=function(){if(!TOKEN){login();return}edit('c_'+Date.now().to
 try{var sv=JSON.parse(localStorage.getItem('drk_tok')||'null');if(sv&&sv.exp>Date.now())TOKEN=sv.t}catch(e){}
 if(TOKEN)load();else login();
 </script></body></html>`;
+
+const ACCT_HTML = `<!DOCTYPE html>
+<html lang="th"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#6c6f57"><meta name="robots" content="noindex, nofollow">
+<title>บัญชี • ส้มส้มคอฟฟี่</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+:root{--bg:#f6eee8;--card:#fbf6f2;--line:#e4d4c6;--ink:#47372c;--mut:#8a7565;--sage:#6c6f57;--sage-d:#575a45;--grn:#2e7d4f;--red:#b3261e;--serif:'Noto Serif Thai','Noto Sans Thai',Georgia,serif}
+*{box-sizing:border-box;margin:0}
+body{font-family:'Noto Sans Thai',Tahoma,system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5;padding-bottom:50px}
+button,a{font:inherit;cursor:pointer;color:inherit}
+.wrap{max-width:960px;margin:0 auto;padding:0 16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 0 10px}
+h1{font-family:var(--serif);font-size:1.25rem}
+h2{font-family:var(--serif);font-size:1.05rem;margin:22px 0 8px}
+.bt{border:1.5px solid var(--line);background:var(--card);border-radius:99px;padding:8px 14px;font-size:.82rem;font-weight:600;text-decoration:none;display:inline-block}
+.bt.pri{background:var(--sage);border-color:var(--sage);color:#fff}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px}
+.tab{white-space:nowrap;padding:8px 18px;border-radius:99px;border:1.5px solid var(--line);background:var(--card);font-size:.84rem;font-weight:600}
+.tab.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.cards{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+@media(min-width:700px){.cards{grid-template-columns:repeat(4,1fr)}}
+.k{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:12px 14px}
+.k small{color:var(--mut);font-size:.76rem;display:block}
+.k b{font-size:1.35rem;font-family:var(--serif)}
+.k.p b{color:var(--grn)}.k.p.neg b{color:var(--red)}
+.k em{display:block;font-style:normal;font-size:.72rem;color:var(--mut)}
+.tw{background:#fff;border:1.5px solid var(--line);border-radius:16px;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+th{background:var(--sage);color:#fff;font-size:.78rem;font-weight:600;padding:9px 10px;text-align:right;white-space:nowrap}
+td{padding:8px 10px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+tbody tr:nth-child(even){background:#fbf6f2}
+tfoot td{font-weight:700;background:#efe5dc}
+td.g{color:var(--grn);font-weight:600}td.r{color:var(--red);font-weight:600}
+input{font:inherit;border:1.5px solid var(--line);border-radius:10px;padding:7px 9px;background:#fff;color:var(--ink);width:100%}
+td input{width:96px;text-align:right}
+.warn{background:#fdeccf;border-radius:12px;padding:10px 14px;margin-top:12px;font-size:.86rem}
+.form{display:grid;grid-template-columns:140px 1fr 120px auto;gap:8px;margin-bottom:10px}
+@media(max-width:600px){.form{grid-template-columns:1fr 1fr}.form input:nth-child(2){grid-column:1/3}}
+.x{border:1.5px solid var(--line);background:#fff;color:var(--red);border-radius:50%;width:28px;height:28px;font-weight:700}
+.empty{color:var(--mut);text-align:center;padding:18px}
+.sheet{position:fixed;inset:0;background:rgba(40,30,22,.5);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+.sheet.on{display:flex}.panel{background:var(--bg);width:100%;max-width:380px;border-radius:20px;padding:20px}
+.err{color:var(--red);font-size:.82rem;min-height:1em;margin:6px 0}
+</style></head><body>
+<div class="wrap">
+<header><h1>💰 บัญชีร้านเครื่องดื่ม</h1><span style="display:flex;gap:8px"><a class="bt" href="/drinks/recipes">📖 สูตร</a><a class="bt" href="/drinks/orders">← ออเดอร์</a></span></header>
+<div class="tabs" id="tabs"></div>
+<div class="cards" id="cards"></div>
+<div id="warn"></div>
+<h2>สรุปรายวัน</h2><div class="tw"><table id="daily"></table></div>
+<h2>เมนูขายดี</h2><div class="tw"><table id="best"></table></div>
+<h2>🧾 รายการต้นทุนวัตถุดิบ <small style="font-family:'Noto Sans Thai';color:var(--mut);font-weight:400">(ราคาที่ซื้อมา / ปริมาณต่อแพ็ค)</small></h2><div class="tw"><table id="ingr"></table></div><div style="margin-top:8px"><button class="bt pri" id="ingAdd">+ เพิ่มวัตถุดิบ</button></div>
+<h2>ต้นทุนตามสูตร <small style="font-family:'Noto Sans Thai';color:var(--mut);font-weight:400">(คำนวณจากตารางสูตร + ราคาวัตถุดิบ ชื่อต้องตรงกัน)</small></h2><div class="tw"><table id="rcost"></table></div>
+<h2>ต้นทุนต่อแก้ว <small style="font-family:'Noto Sans Thai';color:var(--mut);font-weight:400">(ใช้เมื่อเมนูนั้นไม่มีต้นทุนตามสูตร)</small></h2><div class="tw"><table id="costs"></table></div>
+<h2>ค่าใช้จ่ายอื่นๆ <small style="font-family:'Noto Sans Thai';color:var(--mut);font-weight:400">(ค่าน้ำ ไฟ ค่าแก้ว ค่าเช่า ฯลฯ)</small></h2>
+<div class="form"><input type="date" id="xd"><input id="xn" placeholder="รายการ เช่น ค่าแก้ว"><input id="xa" type="number" inputmode="decimal" placeholder="จำนวนเงิน"><button class="bt pri" id="xadd">+ เพิ่ม</button></div>
+<div class="err" id="xe"></div>
+<div class="tw"><table id="exps"></table></div>
+</div>
+<div class="sheet" id="sheet"><div class="panel"><h2 style="margin-top:0">เข้าสู่ระบบ</h2><input id="pw" type="password" placeholder="รหัสผ่านผู้ดูแล"><div class="err" id="pe"></div><button class="bt pri" id="pg" style="width:100%;padding:12px">เข้าสู่ระบบ</button></div></div>
+<script>
+var $=function(i){return document.getElementById(i)};
+var TOKEN='',D=null,RANGE='today';
+var RL=[['today','วันนี้'],['7','7 วันล่าสุด'],['month','เดือนนี้'],['all','ทั้งหมด']];
+function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function n0(x){return Math.round(x).toLocaleString('th-TH')}
+function n2(x){return (Math.round(x*100)/100).toLocaleString('th-TH',{minimumFractionDigits:0,maximumFractionDigits:2})}
+function auth(){return{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'}}
+function dayOf(ts){return new Date(ts+7*3600000).toISOString().slice(0,10)}
+function today(){return dayOf(Date.now())}
+function inRange(d){
+  var t=today();
+  if(RANGE==='today')return d===t;
+  if(RANGE==='month')return d.slice(0,7)===t.slice(0,7);
+  if(RANGE==='7'){var a=dayOf(Date.now()-6*86400000);return d>=a&&d<=t}
+  return true
+}
+function thDate(d){var p=d.split('-');return new Date(Date.UTC(+p[0],+p[1]-1,+p[2])).toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'2-digit',timeZone:'UTC'})}
+function login(){
+  $('sheet').classList.add('on');
+  var go=function(){fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})}).then(function(x){if(!x.ok){$('pe').textContent=x.j.error||'เข้าสู่ระบบไม่สำเร็จ';return}TOKEN=x.j.token;try{localStorage.setItem('drk_tok',JSON.stringify({t:TOKEN,exp:Date.now()+11*3600*1000}))}catch(e){}$('sheet').classList.remove('on');load()})};
+  $('pg').onclick=go;$('pw').onkeydown=function(e){if(e.key==='Enter')go()}
+}
+function load(){
+  fetch('/api/drink-acct',{headers:auth()}).then(function(r){if(r.status===401){TOKEN='';try{localStorage.removeItem('drk_tok')}catch(e){}login();return null}return r.json()}).then(function(j){if(!j)return;D=j;draw()})
+}
+function post(b){return fetch('/api/drink-acct',{method:'POST',headers:auth(),body:JSON.stringify(b)}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})})}
+function draw(){
+  $('tabs').innerHTML=RL.map(function(r){return '<button class="tab'+(RANGE===r[0]?' on':'')+'" data-r="'+r[0]+'">'+r[1]+'</button>'}).join('');
+  Array.prototype.forEach.call($('tabs').children,function(b){b.onclick=function(){RANGE=b.getAttribute('data-r');draw()}});
+  var L=D.ledger.filter(function(x){return inRange(dayOf(x.ts))}),E=D.expenses.filter(function(x){return inRange(x.d)});
+  var rev=0,cost=0,cups=0,oth=0;
+  L.forEach(function(x){rev+=x.total;cost+=x.cost;x.items.forEach(function(i){cups+=i.qty})});
+  E.forEach(function(x){oth+=x.a});
+  var prof=rev-cost-oth;
+  $('cards').innerHTML='<div class="k"><small>รายได้</small><b>'+n0(rev)+' ฿</b><em>'+L.length+' ออเดอร์ · '+cups+' แก้ว</em></div>'
+   +'<div class="k"><small>ต้นทุนเครื่องดื่ม</small><b>'+n0(cost)+' ฿</b><em>กำไรขั้นต้น '+n0(rev-cost)+' ฿</em></div>'
+   +'<div class="k"><small>ค่าใช้จ่ายอื่นๆ</small><b>'+n0(oth)+' ฿</b><em>'+E.length+' รายการ</em></div>'
+   +'<div class="k p'+(prof<0?' neg':'')+'"><small>กำไรสุทธิ</small><b>'+n0(prof)+' ฿</b><em>'+(rev>0?n0(prof/rev*100)+'% ของรายได้':'-')+'</em></div>';
+  var nc=0;L.forEach(function(x){x.items.forEach(function(i){if(!(i.cost>0))nc++})});
+  $('warn').innerHTML=nc?'<div class="warn">⚠️ มี '+nc+' รายการที่ยังไม่ได้ตั้ง<b>ต้นทุนต่อแก้ว</b> ทำให้กำไรสูงกว่าความจริง — ตั้งต้นทุนที่ตารางด้านล่าง (ต้นทุนจะมีผลกับออเดอร์ที่เสร็จหลังจากนั้น)</div>':'';
+  var days={};
+  L.forEach(function(x){var d=dayOf(x.ts),o=days[d]||(days[d]={n:0,r:0,c:0,e:0});o.n++;o.r+=x.total;o.c+=x.cost});
+  E.forEach(function(x){var o=days[x.d]||(days[x.d]={n:0,r:0,c:0,e:0});o.e+=x.a});
+  var ks=Object.keys(days).sort().reverse();
+  $('daily').innerHTML='<thead><tr><th>วันที่</th><th>ออเดอร์</th><th>รายได้</th><th>ต้นทุน</th><th>ค่าใช้จ่ายอื่น</th><th>กำไร</th></tr></thead><tbody>'
+   +(ks.length?ks.map(function(d){var o=days[d],p=o.r-o.c-o.e;return '<tr><td>'+thDate(d)+'</td><td>'+o.n+'</td><td>'+n0(o.r)+'</td><td>'+n0(o.c)+'</td><td>'+n0(o.e)+'</td><td class="'+(p<0?'r':'g')+'">'+n0(p)+'</td></tr>'}).join(''):'<tr><td colspan="6" class="empty">ยังไม่มีข้อมูลในช่วงนี้</td></tr>')
+   +'</tbody>'+(ks.length?'<tfoot><tr><td>รวม</td><td>'+L.length+'</td><td>'+n0(rev)+'</td><td>'+n0(cost)+'</td><td>'+n0(oth)+'</td><td>'+n0(prof)+'</td></tr></tfoot>':'');
+  var m={};
+  L.forEach(function(x){x.items.forEach(function(i){var o=m[i.id]||(m[i.id]={name:i.name,q:0,r:0,c:0});o.q+=i.qty;o.r+=i.price*i.qty;o.c+=(i.cost||0)*i.qty})});
+  var bl=Object.keys(m).map(function(k){return m[k]}).sort(function(a,b){return b.q-a.q});
+  $('best').innerHTML='<thead><tr><th>เมนู</th><th>แก้ว</th><th>รายได้</th><th>กำไรขั้นต้น</th></tr></thead><tbody>'
+   +(bl.length?bl.map(function(o){return '<tr><td>'+esc(o.name)+'</td><td>'+o.q+'</td><td>'+n0(o.r)+'</td><td class="g">'+n0(o.r-o.c)+'</td></tr>'}).join(''):'<tr><td colspan="4" class="empty">ยังไม่มีข้อมูลในช่วงนี้</td></tr>')+'</tbody>';
+  var UN=['ml','ลิตร','g','กก.','ชิ้น','ช้อน'];
+  $('ingr').innerHTML='<thead><tr><th>วัตถุดิบ</th><th>ราคาซื้อ (฿)</th><th>ปริมาณต่อแพ็ค</th><th>หน่วย</th><th>ต้นทุน/หน่วย</th><th></th></tr></thead><tbody>'
+   +((D.ingr||[]).length?D.ingr.map(function(g){var u=g.size>0?g.price/g.size:0;return '<tr data-g="'+esc(g.id)+'"><td style="text-align:left"><input data-f="n" style="width:150px;text-align:left" value="'+esc(g.n)+'"></td><td><input type="number" inputmode="decimal" data-f="price" value="'+g.price+'"></td><td><input type="number" inputmode="decimal" data-f="size" value="'+g.size+'"></td><td><select data-f="unit" style="font:inherit;padding:6px;border:1.5px solid var(--line);border-radius:8px">'+UN.map(function(x){return '<option'+(x===g.unit?' selected':'')+'>'+x+'</option>'}).join('')+'</select></td><td>'+(u?n2(u)+' ฿/'+esc(g.unit):'-')+'</td><td><button class="x" data-dg="'+esc(g.id)+'">✕</button></td></tr>'}).join(''):'<tr><td colspan="6" class="empty">ยังไม่มีวัตถุดิบ — กด "+ เพิ่มวัตถุดิบ" เช่น นมสด 1,000 ml ราคา 60 บาท</td></tr>')+'</tbody>';
+  Array.prototype.forEach.call(document.querySelectorAll('tr[data-g]'),function(tr){Array.prototype.forEach.call(tr.querySelectorAll('[data-f]'),function(i){i.onchange=function(){
+    var q=function(f){return tr.querySelector('[data-f='+f+']').value};
+    post({act:'ingr',id:tr.getAttribute('data-g'),n:q('n'),price:q('price')||0,size:q('size')||0,unit:q('unit')}).then(function(x){if(!x.ok)alert(x.j.error||'บันทึกไม่สำเร็จ');load()})}})});
+  Array.prototype.forEach.call(document.querySelectorAll('[data-dg]'),function(b){b.onclick=function(){if(!confirm('ลบวัตถุดิบนี้?'))return;post({act:'delingr',id:b.getAttribute('data-dg')}).then(load)}});
+  var rk=Object.keys(D.rcost||{});
+  $('rcost').innerHTML='<thead><tr><th>เมนู</th><th style="text-align:left">ต้นทุน/แก้ว ตามคอลัมน์ในสูตร</th></tr></thead><tbody>'
+   +(rk.length?rk.map(function(id){var d=D.drinks.filter(function(q){return q.id===id})[0],nm=d?d.name:((D.recipes_names||{})[id]||id);return '<tr><td>'+esc(nm)+'</td><td style="text-align:left;white-space:normal">'+D.rcost[id].map(function(c){return '<span style="display:inline-block;margin:2px 10px 2px 0">'+esc(c.col||'-')+': <b>'+n2(c.cost)+' ฿</b>'+(c.missing.length?' <span style="color:var(--red);font-size:.75rem">⚠ ไม่พบราคา: '+c.missing.map(esc).join(', ')+'</span>':'')+'</span>'}).join('')+'</td></tr>'}).join(''):'<tr><td colspan="2" class="empty">ยังไม่มีสูตรแบบตาราง — เพิ่มสูตรที่หน้า 📖 สูตร</td></tr>')+'</tbody>';
+  $('costs').innerHTML='<thead><tr><th>เมนู</th><th>ราคาขาย</th><th>ต้นทุน/แก้ว</th><th>กำไร/แก้ว</th></tr></thead><tbody>'
+   +D.drinks.map(function(d){var c=D.costs[d.id]||0;return '<tr><td>'+esc(d.name)+'</td><td>'+n0(d.price)+'</td><td><input type="number" inputmode="decimal" min="0" step="0.5" data-c="'+esc(d.id)+'" value="'+(c||'')+'" placeholder="0"></td><td class="'+(d.price-c<0?'r':'g')+'" id="gp_'+esc(d.id)+'">'+(c?n2(d.price-c):'-')+'</td></tr>'}).join('')+'</tbody>';
+  Array.prototype.forEach.call(document.querySelectorAll('input[data-c]'),function(i){i.onchange=function(){
+    var id=i.getAttribute('data-c'),v=parseFloat(i.value);if(!(v>=0))v=0;
+    post({act:'cost',id:id,cost:v}).then(function(x){if(x.ok){D.costs[id]=v;var d=D.drinks.filter(function(q){return q.id===id})[0];var g=$('gp_'+id);if(g&&d){g.textContent=v?n2(d.price-v):'-';g.className=d.price-v<0?'r':'g'}}else alert(x.j.error||'บันทึกไม่สำเร็จ')})}});
+  $('exps').innerHTML='<thead><tr><th>วันที่</th><th>รายการ</th><th>จำนวนเงิน</th><th></th></tr></thead><tbody>'
+   +(E.length?E.slice().sort(function(a,b){return a.d<b.d?1:-1}).map(function(x){return '<tr><td>'+thDate(x.d)+'</td><td style="text-align:left">'+esc(x.n)+'</td><td>'+n2(x.a)+'</td><td><button class="x" data-de="'+esc(x.id)+'">✕</button></td></tr>'}).join(''):'<tr><td colspan="4" class="empty">ยังไม่มีค่าใช้จ่ายในช่วงนี้</td></tr>')+'</tbody>';
+  Array.prototype.forEach.call(document.querySelectorAll('[data-de]'),function(b){b.onclick=function(){if(!confirm('ลบรายการนี้?'))return;post({act:'delexp',id:b.getAttribute('data-de')}).then(load)}})
+}
+$('ingAdd').onclick=function(){post({act:'ingr',id:'g'+Date.now().toString(36),n:'วัตถุดิบใหม่',price:0,size:0,unit:'ml'}).then(load)};
+$('xd').value=today();
+$('xadd').onclick=function(){
+  post({act:'addexp',d:$('xd').value,n:$('xn').value,a:$('xa').value}).then(function(x){
+    if(!x.ok){$('xe').textContent=x.j.error||'บันทึกไม่สำเร็จ';return}
+    $('xe').textContent='';$('xn').value='';$('xa').value='';load()})
+};
+try{var sv=JSON.parse(localStorage.getItem('drk_tok')||'null');if(sv&&sv.exp>Date.now())TOKEN=sv.t}catch(e){}
+if(TOKEN)load();else login();
+</script></body></html>`;
 let _drinkLogo = '';
 function drinksPage(owner) {
   if (!_drinkLogo) { const m = HTML.match(/<img src="(data:image\/webp;base64,[A-Za-z0-9+\/=]+)"[^>]*class="brand-logo"/); _drinkLogo = m ? m[1] : ''; }
@@ -713,7 +948,7 @@ footer{text-align:center;padding:18px 0;color:var(--mut);font-size:.78rem}
 <div class="empty" id="empty" style="display:none">กำลังโหลดเมนู...</div>
 <footer><span id="contact"></span><br><button class="ghost" id="ownerBtn">สำหรับเจ้าของร้าน</button></footer>
 </div>
-<div id="owner" style="display:none"><div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 12px"><h2 style="font-family:var(--serif)">🥤 ออเดอร์เครื่องดื่ม</h2><span style="display:flex;gap:8px"><a class="ghost" href="/drinks/recipes" style="text-decoration:none;display:inline-block">📖 สูตรชงเครื่องดื่ม</a><button class="ghost" id="backBtn">← กลับหน้าร้าน</button></span></div><div id="olist"></div></div>
+<div id="owner" style="display:none"><div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 12px"><h2 style="font-family:var(--serif)">🥤 ออเดอร์เครื่องดื่ม</h2><span style="display:flex;gap:8px"><a class="ghost" href="/drinks/recipes" style="text-decoration:none;display:inline-block">📖 สูตรชงเครื่องดื่ม</a><a class="ghost" href="/drinks/accounts" style="text-decoration:none;display:inline-block">💰 บัญชี</a><button class="ghost" id="backBtn">← กลับหน้าร้าน</button></span></div><div id="olist"></div></div>
 </div>
 <div class="bar" id="bar"><div class="in"><div class="t"><small id="cnt">ยังไม่ได้เลือก</small><b id="tot">0 บาท</b></div><button class="go" id="goBtn" disabled>สั่งเครื่องดื่ม</button></div></div>
 <div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
@@ -922,6 +1157,7 @@ export default {
     if (p === '/sw.js') return new Response(SW_JS, { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' } });
     if (p === '/book.webmanifest') return new Response(MANIFEST_BOOK, { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8' } });
     if (p === '/drinks.webmanifest') return new Response(MANIFEST_DRINKS, { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8' } });
+    if (p === '/drinks/accounts' || p === '/drinks/accounts/') return new Response(request.method === 'HEAD' ? null : ACCT_HTML, { headers: PAGE_HEADERS });
     if (p === '/drinks/recipes' || p === '/drinks/recipes/') return new Response(request.method === 'HEAD' ? null : RECIPES_HTML, { headers: PAGE_HEADERS });
     if (p === '/drinks' || p === '/drinks/') return new Response(request.method === 'HEAD' ? null : drinksPage(), { headers: PAGE_HEADERS });
     if (p === '/drinks/orders' || p === '/drinks/orders/') return new Response(request.method === 'HEAD' ? null : drinksPage(true), { headers: PAGE_HEADERS });
