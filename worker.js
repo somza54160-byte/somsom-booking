@@ -423,9 +423,22 @@ function recipeCost(rec, ingr, sweet) {
   }
   return { cost: Math.round(cost * 100) / 100, missing };
 }
+function baseIngr(ingr, recs) {
+  const out = [];
+  for (const id of Object.keys(recs || {})) {
+    const r = recs[id];
+    if (id.slice(0, 2) !== 'c_' || !r || !r.name) continue;
+    const m = String(r.note || '').match(/(\d+)\s*ml/i);
+    if (!m || !(Number(m[1]) > 0)) continue;
+    const rc = recipeCost({ cols: ['x'], rows: (r.rows || []).map(w => ({ n: w.n, v: [(w.v || [])[0]] })) }, ingr, null);
+    if (!rc || rc.missing.length || !(rc.cost > 0)) continue;
+    out.push({ id: 'base_' + id, n: r.name.replace(/\s*\d+\s*ml/i, '').trim(), price: rc.cost, size: Number(m[1]), unit: 'ml', base: true });
+  }
+  return out;
+}
 function ledgerEntry(o, costs, ts, ingr, recs) {
   const items = (o.items || []).map(x => {
-    const rc = recipeCost((recs || {})[x.id], ingr || [], x.sweet);
+    const rc = recipeCost((recs || {})[x.id], (ingr || []).concat(baseIngr(ingr || [], recs || {})), x.sweet);
     const auto = rc && !rc.missing.length && rc.cost > 0;
     return { id: x.id, name: x.name, qty: x.qty, price: x.price, cost: auto ? rc.cost : (Number(costs[x.id]) || 0), auto: !!auto };
   });
@@ -513,14 +526,23 @@ async function drinkRoutes(env, request, p, admin) {
     const missing = orders.filter(o => o.status === 'done' && !led.some(x => x.oid === o.id));
     if (missing.length) { const ingrB = (await getKey(env.DB, 'drinkIngr')) || [], recB = (await getKey(env.DB, 'drinkRecipes')) || {};
     led = missing.map(o => ledgerEntry(o, costs, o.ts, ingrB, recB)).concat(led); await setKey(env.DB, 'drinkLedger', led.slice(0, 5000)); }
-    const ingr = (await getKey(env.DB, 'drinkIngr')) || [], recs = (await getKey(env.DB, 'drinkRecipes')) || {};
+    let ingr = (await getKey(env.DB, 'drinkIngr')) || [];
+    const recs = (await getKey(env.DB, 'drinkRecipes')) || {};
+    if (!(await getKey(env.DB, 'drinkIngrSeed'))) {
+      for (const [n, u] of [['ผงชาไทย', 'g'], ['ผงชาเขียว', 'g'], ['น้ำร้อน', 'ml']]) if (!ingr.some(x => normN(x.n) === normN(n))) ingr.push({ id: 'g' + Math.random().toString(36).slice(2, 8), n, price: 0, size: 1000, unit: u });
+      await setKey(env.DB, 'drinkIngr', ingr);
+      await setKey(env.DB, 'drinkIngrSeed', 1);
+    }
+    const rname = {}, ryield = {};
+    for (const id of Object.keys(recs)) { rname[id] = recs[id].name || ''; const m = String(recs[id].note || '').match(/(\d+)\s*ml/i); if (m && id.slice(0, 2) === 'c_') ryield[id] = Number(m[1]); }
+    const bases = baseIngr(ingr, recs);
     const rcost = {};
     for (const id of Object.keys(recs)) {
       const r = recs[id];
       if (!r || !r.rows || !r.rows.length || !(r.cols || []).length) continue;
-      rcost[id] = r.cols.map((c, j) => { const x = recipeCost({ cols: [c], rows: r.rows.map(w => ({ n: w.n, v: [(w.v || [])[j]] })) }, ingr, null); return { col: c, cost: x ? x.cost : 0, missing: x ? x.missing : [] }; });
+      rcost[id] = r.cols.map((c, j) => { const x = recipeCost({ cols: [c], rows: r.rows.map(w => ({ n: w.n, v: [(w.v || [])[j]] })) }, ingr.concat(id.slice(0, 2) === 'c_' ? [] : bases), null); return { col: c, cost: x ? x.cost : 0, missing: x ? x.missing : [] }; });
     }
-    return json({ ledger: led, costs, expenses: exps, ingr, rcost, drinks: (await drinkMenu(env.DB)).drinks });
+    return json({ ledger: led, costs, expenses: exps, ingr, rcost, rname, ryield, bases, drinks: (await drinkMenu(env.DB)).drinks });
   }
   if (p === '/api/drink-recipes') {
     if (!admin) return json({ error: 'unauthorized' }, 401);
@@ -783,7 +805,7 @@ td input{width:96px;text-align:right}
 <div id="warn"></div>
 <h2>สรุปรายวัน</h2><div class="tw"><table id="daily"></table></div>
 <h2>เมนูขายดี</h2><div class="tw"><table id="best"></table></div>
-<h2>🧾 รายการต้นทุนวัตถุดิบ <small style="font-family:'Noto Sans Thai';color:var(--mut);font-weight:400">(ราคาที่ซื้อมา / ปริมาณต่อแพ็ค)</small></h2><div class="tw"><table id="ingr"></table></div><div style="margin-top:8px"><button class="bt pri" id="ingAdd">+ เพิ่มวัตถุดิบ</button></div>
+<h2>🧾 รายการต้นทุนวัตถุดิบ <small style="font-family:'Noto Sans Thai';color:var(--mut);font-weight:400">(ราคาที่ซื้อมา / ปริมาณต่อแพ็ค)</small></h2><div class="tw"><table id="ingr"></table></div><div style="margin-top:8px"><button class="bt pri" id="ingAdd">+ เพิ่มวัตถุดิบ</button></div><div id="bases"></div>
 <h2>ต้นทุนตามสูตร <small style="font-family:'Noto Sans Thai';color:var(--mut);font-weight:400">(คำนวณจากตารางสูตร + ราคาวัตถุดิบ ชื่อต้องตรงกัน)</small></h2><div class="tw"><table id="rcost"></table></div>
 <h2>ต้นทุนต่อแก้ว <small style="font-family:'Noto Sans Thai';color:var(--mut);font-weight:400">(คำนวณอัตโนมัติจากสูตร + ราคาวัตถุดิบ ถ้าเมนูไหนยังไม่มีสูตร ให้กรอกเอง)</small></h2><div class="tw"><table id="costs"></table></div>
 <h2>ค่าใช้จ่ายอื่นๆ <small style="font-family:'Noto Sans Thai';color:var(--mut);font-weight:400">(ค่าน้ำ ไฟ ค่าแก้ว ค่าเช่า ฯลฯ)</small></h2>
@@ -847,14 +869,15 @@ function draw(){
    +(bl.length?bl.map(function(o){return '<tr><td>'+esc(o.name)+'</td><td>'+o.q+'</td><td>'+n0(o.r)+'</td><td class="g">'+n0(o.r-o.c)+'</td></tr>'}).join(''):'<tr><td colspan="4" class="empty">ยังไม่มีข้อมูลในช่วงนี้</td></tr>')+'</tbody>';
   var UN=['ml','ลิตร','g','กก.','ชิ้น','ช้อน'];
   $('ingr').innerHTML='<thead><tr><th>วัตถุดิบ</th><th>ราคาซื้อ (฿)</th><th>ปริมาณต่อแพ็ค</th><th>หน่วย</th><th>ต้นทุน/หน่วย</th><th></th></tr></thead><tbody>'
-   +((D.ingr||[]).length?D.ingr.map(function(g){var u=g.size>0?g.price/g.size:0;return '<tr data-g="'+esc(g.id)+'"><td style="text-align:left"><input data-f="n" style="width:150px;text-align:left" value="'+esc(g.n)+'"></td><td><input type="number" inputmode="decimal" data-f="price" value="'+g.price+'"></td><td><input type="number" inputmode="decimal" data-f="size" value="'+g.size+'"></td><td><select data-f="unit" style="font:inherit;padding:6px;border:1.5px solid var(--line);border-radius:8px">'+UN.map(function(x){return '<option'+(x===g.unit?' selected':'')+'>'+x+'</option>'}).join('')+'</select></td><td>'+(u?n2(u)+' ฿/'+esc(g.unit):'-')+'</td><td><button class="x" data-dg="'+esc(g.id)+'">✕</button></td></tr>'}).join(''):'<tr><td colspan="6" class="empty">ยังไม่มีวัตถุดิบ — กด "+ เพิ่มวัตถุดิบ" เช่น นมสด 1,000 ml ราคา 60 บาท</td></tr>')+'</tbody>';
+   +((D.ingr||[]).length?D.ingr.map(function(g){var u=g.size>0?g.price/g.size:0;return '<tr data-g="'+esc(g.id)+'"'+(g.price>0?'':' style="background:#fdeccf"')+'><td style="text-align:left"><input data-f="n" style="width:150px;text-align:left" value="'+esc(g.n)+'"></td><td><input type="number" inputmode="decimal" data-f="price" value="'+g.price+'"></td><td><input type="number" inputmode="decimal" data-f="size" value="'+g.size+'"></td><td><select data-f="unit" style="font:inherit;padding:6px;border:1.5px solid var(--line);border-radius:8px">'+UN.map(function(x){return '<option'+(x===g.unit?' selected':'')+'>'+x+'</option>'}).join('')+'</select></td><td>'+(u?n2(u)+' ฿/'+esc(g.unit):'-')+'</td><td><button class="x" data-dg="'+esc(g.id)+'">✕</button></td></tr>'}).join(''):'<tr><td colspan="6" class="empty">ยังไม่มีวัตถุดิบ — กด "+ เพิ่มวัตถุดิบ" เช่น นมสด 1,000 ml ราคา 60 บาท</td></tr>')+'</tbody>';
   Array.prototype.forEach.call(document.querySelectorAll('tr[data-g]'),function(tr){Array.prototype.forEach.call(tr.querySelectorAll('[data-f]'),function(i){i.onchange=function(){
     var q=function(f){return tr.querySelector('[data-f='+f+']').value};
     post({act:'ingr',id:tr.getAttribute('data-g'),n:q('n'),price:q('price')||0,size:q('size')||0,unit:q('unit')}).then(function(x){if(!x.ok)alert(x.j.error||'บันทึกไม่สำเร็จ');load()})}})});
   Array.prototype.forEach.call(document.querySelectorAll('[data-dg]'),function(b){b.onclick=function(){if(!confirm('ลบวัตถุดิบนี้?'))return;post({act:'delingr',id:b.getAttribute('data-dg')}).then(load)}});
+  $('bases').innerHTML=(D.bases||[]).length?'<div class="warn" style="background:#e6efd9"><b>เบสที่ใช้เป็นส่วนผสมในสูตรเมนูได้</b> (พิมพ์ชื่อนี้ในตารางสูตร ปริมาณเป็น ml):<br>'+D.bases.map(function(b){return '• '+esc(b.n)+' — '+n2(b.price/b.size*100)+' ฿ ต่อ 100 ml'}).join('<br>')+'</div>':'<div class="warn">เมื่อใส่ราคาผงชาครบ เบสชาจะกลายเป็นวัตถุดิบที่ใช้ในสูตรเมนูได้ เช่น ชาไทยเย็น ใช้ "เบสชาไทย 120 ml"</div>';
   var rk=Object.keys(D.rcost||{});
   $('rcost').innerHTML='<thead><tr><th>เมนู</th><th style="text-align:left">ต้นทุน/แก้ว ตามคอลัมน์ในสูตร</th></tr></thead><tbody>'
-   +(rk.length?rk.map(function(id){var d=D.drinks.filter(function(q){return q.id===id})[0],nm=d?d.name:((D.recipes_names||{})[id]||id);return '<tr><td>'+esc(nm)+'</td><td style="text-align:left;white-space:normal">'+D.rcost[id].map(function(c){return '<span style="display:inline-block;margin:2px 10px 2px 0">'+esc(c.col||'-')+': <b>'+n2(c.cost)+' ฿</b>'+(c.missing.length?' <span style="color:var(--red);font-size:.75rem">⚠ ไม่พบราคา: '+c.missing.map(esc).join(', ')+'</span>':'')+'</span>'}).join('')+'</td></tr>'}).join(''):'<tr><td colspan="2" class="empty">ยังไม่มีสูตรแบบตาราง — เพิ่มสูตรที่หน้า 📖 สูตร</td></tr>')+'</tbody>';
+   +(rk.length?rk.map(function(id){var d=D.drinks.filter(function(q){return q.id===id})[0],nm=d?d.name:((D.rname||{})[id]||id);var yl=(D.ryield||{})[id];return '<tr><td>'+esc(nm)+'</td><td style="text-align:left;white-space:normal">'+D.rcost[id].map(function(c){return '<span style="display:inline-block;margin:2px 10px 2px 0">'+esc(c.col||'-')+': <b>'+n2(c.cost)+' ฿</b>'+(yl&&c.cost>0?' <span style="color:var(--mut);font-size:.78rem">(≈ '+n2(c.cost/yl*100)+' ฿ ต่อ 100 ml · ได้ '+yl+' ml)</span>':'')+(c.missing.length?' <span style="color:var(--red);font-size:.75rem">⚠ ไม่พบราคา: '+c.missing.map(esc).join(', ')+'</span>':'')+'</span>'}).join('')+'</td></tr>'}).join(''):'<tr><td colspan="2" class="empty">ยังไม่มีสูตรแบบตาราง — เพิ่มสูตรที่หน้า 📖 สูตร</td></tr>')+'</tbody>';
   function autoOf(id){var r=(D.rcost||{})[id];if(!r||!r.length)return null;var v=[];for(var i=0;i<r.length;i++){if(r[i].missing.length||!(r[i].cost>0))return null;v.push(r[i].cost)}return{lo:Math.min.apply(null,v),hi:Math.max.apply(null,v)}}
   function rng(a,b){return a===b?n2(a):n2(a)+' – '+n2(b)}
   $('costs').innerHTML='<thead><tr><th>เมนู</th><th>ราคาขาย</th><th>ต้นทุน/แก้ว</th><th>กำไร/แก้ว</th></tr></thead><tbody>'
