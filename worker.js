@@ -775,7 +775,7 @@ td input{width:96px;text-align:right}
 <h2>เมนูขายดี</h2><div class="tw"><table id="best"></table></div>
 <h2>🧾 รายการต้นทุนวัตถุดิบ <small style="font-family:'Noto Sans Thai';color:var(--mut);font-weight:400">(ราคาที่ซื้อมา / ปริมาณต่อแพ็ค)</small></h2><div class="tw"><table id="ingr"></table></div><div style="margin-top:8px"><button class="bt pri" id="ingAdd">+ เพิ่มวัตถุดิบ</button></div>
 <h2>ต้นทุนตามสูตร <small style="font-family:'Noto Sans Thai';color:var(--mut);font-weight:400">(คำนวณจากตารางสูตร + ราคาวัตถุดิบ ชื่อต้องตรงกัน)</small></h2><div class="tw"><table id="rcost"></table></div>
-<h2>ต้นทุนต่อแก้ว <small style="font-family:'Noto Sans Thai';color:var(--mut);font-weight:400">(ใช้เมื่อเมนูนั้นไม่มีต้นทุนตามสูตร)</small></h2><div class="tw"><table id="costs"></table></div>
+<h2>ต้นทุนต่อแก้ว <small style="font-family:'Noto Sans Thai';color:var(--mut);font-weight:400">(คำนวณอัตโนมัติจากสูตร + ราคาวัตถุดิบ ถ้าเมนูไหนยังไม่มีสูตร ให้กรอกเอง)</small></h2><div class="tw"><table id="costs"></table></div>
 <h2>ค่าใช้จ่ายอื่นๆ <small style="font-family:'Noto Sans Thai';color:var(--mut);font-weight:400">(ค่าน้ำ ไฟ ค่าแก้ว ค่าเช่า ฯลฯ)</small></h2>
 <div class="form"><input type="date" id="xd"><input id="xn" placeholder="รายการ เช่น ค่าแก้ว"><input id="xa" type="number" inputmode="decimal" placeholder="จำนวนเงิน"><button class="bt pri" id="xadd">+ เพิ่ม</button></div>
 <div class="err" id="xe"></div>
@@ -845,8 +845,12 @@ function draw(){
   var rk=Object.keys(D.rcost||{});
   $('rcost').innerHTML='<thead><tr><th>เมนู</th><th style="text-align:left">ต้นทุน/แก้ว ตามคอลัมน์ในสูตร</th></tr></thead><tbody>'
    +(rk.length?rk.map(function(id){var d=D.drinks.filter(function(q){return q.id===id})[0],nm=d?d.name:((D.recipes_names||{})[id]||id);return '<tr><td>'+esc(nm)+'</td><td style="text-align:left;white-space:normal">'+D.rcost[id].map(function(c){return '<span style="display:inline-block;margin:2px 10px 2px 0">'+esc(c.col||'-')+': <b>'+n2(c.cost)+' ฿</b>'+(c.missing.length?' <span style="color:var(--red);font-size:.75rem">⚠ ไม่พบราคา: '+c.missing.map(esc).join(', ')+'</span>':'')+'</span>'}).join('')+'</td></tr>'}).join(''):'<tr><td colspan="2" class="empty">ยังไม่มีสูตรแบบตาราง — เพิ่มสูตรที่หน้า 📖 สูตร</td></tr>')+'</tbody>';
+  function autoOf(id){var r=(D.rcost||{})[id];if(!r||!r.length)return null;var v=[];for(var i=0;i<r.length;i++){if(r[i].missing.length||!(r[i].cost>0))return null;v.push(r[i].cost)}return{lo:Math.min.apply(null,v),hi:Math.max.apply(null,v)}}
+  function rng(a,b){return a===b?n2(a):n2(a)+' – '+n2(b)}
   $('costs').innerHTML='<thead><tr><th>เมนู</th><th>ราคาขาย</th><th>ต้นทุน/แก้ว</th><th>กำไร/แก้ว</th></tr></thead><tbody>'
-   +D.drinks.map(function(d){var c=D.costs[d.id]||0;return '<tr><td>'+esc(d.name)+'</td><td>'+n0(d.price)+'</td><td><input type="number" inputmode="decimal" min="0" step="0.5" data-c="'+esc(d.id)+'" value="'+(c||'')+'" placeholder="0"></td><td class="'+(d.price-c<0?'r':'g')+'" id="gp_'+esc(d.id)+'">'+(c?n2(d.price-c):'-')+'</td></tr>'}).join('')+'</tbody>';
+   +D.drinks.map(function(d){var au=autoOf(d.id);
+     if(au)return '<tr><td>'+esc(d.name)+'</td><td>'+n0(d.price)+'</td><td>'+rng(au.lo,au.hi)+' <span style="font-size:.7rem;color:var(--grn);font-weight:600">⚙ อัตโนมัติ</span></td><td class="'+(d.price-au.hi<0?'r':'g')+'">'+rng(d.price-au.hi,d.price-au.lo)+'</td></tr>';
+     var c=D.costs[d.id]||0;return '<tr><td>'+esc(d.name)+'</td><td>'+n0(d.price)+'</td><td><input type="number" inputmode="decimal" min="0" step="0.5" data-c="'+esc(d.id)+'" value="'+(c||'')+'" placeholder="กรอกเอง"></td><td class="'+(d.price-c<0?'r':'g')+'" id="gp_'+esc(d.id)+'">'+(c?n2(d.price-c):'-')+'</td></tr>'}).join('')+'</tbody>';
   Array.prototype.forEach.call(document.querySelectorAll('input[data-c]'),function(i){i.onchange=function(){
     var id=i.getAttribute('data-c'),v=parseFloat(i.value);if(!(v>=0))v=0;
     post({act:'cost',id:id,cost:v}).then(function(x){if(x.ok){D.costs[id]=v;var d=D.drinks.filter(function(q){return q.id===id})[0];var g=$('gp_'+id);if(g&&d){g.textContent=v?n2(d.price-v):'-';g.className=d.price-v<0?'r':'g'}}else alert(x.j.error||'บันทึกไม่สำเร็จ')})}});
