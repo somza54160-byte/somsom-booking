@@ -543,6 +543,16 @@ async function drinkRoutes(env, request, p, admin) {
         await setKey(env.DB, 'drinkIngr', ing.filter(x => x.id !== b.id));
         return json({ ok: true });
       }
+      if (b.act === 'reset') {
+        if (b.confirm !== 'รีเซ็ต') return json({ error: 'พิมพ์คำว่า รีเซ็ต เพื่อยืนยัน' }, 400);
+        const w = Array.isArray(b.what) ? b.what : [];
+        if (!w.length) return json({ error: 'เลือกข้อมูลที่จะรีเซ็ตอย่างน้อย 1 อย่าง' }, 400);
+        if (w.includes('ledger')) { await setKey(env.DB, 'drinkLedger', []); await setKey(env.DB, 'drinkLedgerReset', Date.now()); }
+        if (w.includes('expenses')) await setKey(env.DB, 'drinkExpenses', []);
+        if (w.includes('costs')) await setKey(env.DB, 'drinkCosts', {});
+        if (w.includes('ingr')) await setKey(env.DB, 'drinkIngr', []);
+        return json({ ok: true });
+      }
       if (b.act === 'addexp') {
         const a = Number(b.a), n = String(b.n || '').trim().slice(0, 80), d = String(b.d || '');
         if (!n || !(a > 0) || a > 10000000 || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return json({ error: 'กรอกวันที่ รายการ และจำนวนเงินให้ครบ' }, 400);
@@ -557,7 +567,8 @@ async function drinkRoutes(env, request, p, admin) {
       return json({ error: 'bad action' }, 400);
     }
     const orders = (await getKey(env.DB, 'drinkOrders')) || [];
-    const missing = orders.filter(o => o.status === 'done' && !led.some(x => x.oid === o.id));
+    const resetAt = Number(await getKey(env.DB, 'drinkLedgerReset')) || 0;
+    const missing = orders.filter(o => o.status === 'done' && o.ts > resetAt && !led.some(x => x.oid === o.id));
     if (missing.length) { const ingrB = (await getKey(env.DB, 'drinkIngr')) || [], recB = (await getKey(env.DB, 'drinkRecipes')) || {};
     led = missing.map(o => ledgerEntry(o, costs, o.ts, ingrB, recB)).concat(led); await setKey(env.DB, 'drinkLedger', led.slice(0, 5000)); }
     let ingr = (await getKey(env.DB, 'drinkIngr')) || [];
@@ -840,6 +851,18 @@ td input{width:96px;text-align:right}
 <div class="form"><input type="date" id="xd"><input id="xn" placeholder="รายการ เช่น ค่าแก้ว"><input id="xa" type="number" inputmode="decimal" placeholder="จำนวนเงิน"><button class="bt pri" id="xadd">+ เพิ่ม</button></div>
 <div class="err" id="xe"></div>
 <div class="tw"><table id="exps"></table></div>
+<h2 style="color:var(--red)">⚠️ รีเซ็ตข้อมูลบัญชี</h2>
+<div class="tw" style="padding:14px;border-color:#e6b8b3">
+<div style="font-size:.86rem;color:var(--mut);margin-bottom:8px">เลือกข้อมูลที่ต้องการล้าง (ล้างแล้วกู้คืนไม่ได้) — ออเดอร์ สูตร และเมนูจะไม่ถูกลบ</div>
+<label style="display:block;padding:4px 0"><input type="checkbox" class="rs" value="ledger" checked style="width:auto"> ยอดขายและต้นทุนที่บันทึกไว้ (รายได้ กำไร สรุปรายวัน)</label>
+<label style="display:block;padding:4px 0"><input type="checkbox" class="rs" value="expenses" checked style="width:auto"> ค่าใช้จ่ายอื่นๆ</label>
+<label style="display:block;padding:4px 0"><input type="checkbox" class="rs" value="costs" style="width:auto"> ต้นทุนต่อแก้วที่กรอกเอง</label>
+<label style="display:block;padding:4px 0"><input type="checkbox" class="rs" value="ingr" style="width:auto"> รายการต้นทุนวัตถุดิบ (ราคาผงชา เมล็ดกาแฟ ฯลฯ)</label>
+<div style="margin-top:10px;font-size:.84rem">พิมพ์คำว่า <b>รีเซ็ต</b> เพื่อยืนยัน</div>
+<input id="rsc" placeholder="รีเซ็ต" style="margin-top:6px">
+<div class="err" id="rse"></div>
+<button class="bt" id="rsb" style="background:#b3261e;border-color:#b3261e;color:#fff;width:100%;padding:12px">🗑 รีเซ็ตข้อมูลที่เลือก</button>
+</div>
 </div>
 <div class="sheet" id="sheet"><div class="panel"><h2 style="margin-top:0">เข้าสู่ระบบ</h2><input id="pw" type="password" placeholder="รหัสผ่านผู้ดูแล"><div class="err" id="pe"></div><button class="bt pri" id="pg" style="width:100%;padding:12px">เข้าสู่ระบบ</button></div></div>
 <script>
@@ -920,6 +943,13 @@ function draw(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-de]'),function(b){b.onclick=function(){if(!confirm('ลบรายการนี้?'))return;post({act:'delexp',id:b.getAttribute('data-de')}).then(load)}})
 }
 $('ingAdd').onclick=function(){post({act:'ingr',id:'g'+Date.now().toString(36),n:'วัตถุดิบใหม่',price:0,size:0,unit:'ml'}).then(load)};
+$('rsb').onclick=function(){
+  var w=[];Array.prototype.forEach.call(document.querySelectorAll('.rs'),function(c){if(c.checked)w.push(c.value)});
+  if(!confirm('ยืนยันรีเซ็ตข้อมูลที่เลือก? ล้างแล้วกู้คืนไม่ได้'))return;
+  post({act:'reset',what:w,confirm:$('rsc').value.trim()}).then(function(x){
+    if(!x.ok){$('rse').textContent=x.j.error||'รีเซ็ตไม่สำเร็จ';return}
+    $('rse').textContent='';$('rsc').value='';alert('รีเซ็ตข้อมูลเรียบร้อยแล้ว');load()})
+};
 $('xd').value=today();
 $('xadd').onclick=function(){
   post({act:'addexp',d:$('xd').value,n:$('xn').value,a:$('xa').value}).then(function(x){
