@@ -97,7 +97,7 @@ async function handlePost(env, request, admin) {
     price: Number(q.price) || 0,
     drinkPrice: Math.max(0, Number(q.drinkPrice) || 0),
     durationMins: Number(q.durationMins) || 45,
-    drink: String(q.drink || '').slice(0, 240),
+    drink: String(q.drink || '').slice(0, 600),
     note: String(q.note || '').slice(0, 500),
     status: String(q.status || 'waiting').slice(0, 20)
   });
@@ -4397,7 +4397,7 @@ body.is-admin #header-install-btn{display:none}
 .svc-pic img{width:100%;height:100%;object-fit:cover;display:block}
 .svc-card.combo .svc-pic{width:68px;height:68px}
 </style>
-<style id="ux-v9-css">.drk-checks{display:grid;gap:6px;margin-top:4px}.drk-check{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1.5px solid var(--border-warm);border-radius:12px;background:#fff;font-size:.88rem;font-weight:700;cursor:pointer}.drk-check input{width:18px;height:18px;accent-color:var(--peach)}.drk-check.on{border-color:var(--peach);background:var(--peach-light)}.drk-check b{margin-left:auto;color:var(--peach-dark)}</style>
+<style id="ux-v9-css">#sweet-pop{position:fixed;inset:0;z-index:99999;display:flex;align-items:flex-end;justify-content:center;background:rgba(40,25,15,.5)}#sweet-pop .sw-panel{width:100%;max-width:420px;display:grid;gap:10px;padding:20px 16px calc(20px + env(safe-area-inset-bottom));background:#fff;border-radius:22px 22px 0 0}#sweet-pop h3{margin:0;font-size:1.15rem}#sweet-pop .sw-chips{display:grid;grid-template-columns:1fr 1fr;gap:8px}#sweet-pop .sw-chip{min-height:48px;font-size:.95rem}.sw-act{min-height:44px;border:0;border-radius:12px;background:#f3ece6;color:inherit;font:inherit;font-weight:700;cursor:pointer}.sw-act.sw-del{background:#fdecea;color:#b3261e}.drk-sweet{font-size:.72rem;font-weight:700;color:var(--peach-dark)}@media(min-width:640px){#sweet-pop{align-items:center}#sweet-pop .sw-panel{border-radius:22px}}.sw-row{display:grid;gap:6px;margin-top:8px;padding:9px 12px;border:1.5px solid var(--border-warm);border-radius:12px;background:#fff;font-size:.88rem}.sw-chips{display:flex;flex-wrap:wrap;gap:6px}.sw-chip{min-height:36px;padding:6px 12px;border:1.5px solid var(--border-warm);border-radius:999px;background:#fff;color:inherit;font:inherit;font-size:.82rem;font-weight:700;cursor:pointer}.sw-chip.on{border-color:var(--peach);background:var(--peach-light);color:var(--peach-dark)}.drk-checks{display:grid;gap:6px;margin-top:4px}.drk-check{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1.5px solid var(--border-warm);border-radius:12px;background:#fff;font-size:.88rem;font-weight:700;cursor:pointer}.drk-check input{width:18px;height:18px;accent-color:var(--peach)}.drk-check.on{border-color:var(--peach);background:var(--peach-light)}.drk-check b{margin-left:auto;color:var(--peach-dark)}</style>
 <style id="ux-v10-css">.nf-btn{flex:0 0 auto;border:0;border-radius:99px;background:var(--peach-dark,#e8702a);color:#fff;font:inherit;font-weight:800;font-size:.78rem;padding:8px 12px;cursor:pointer;white-space:nowrap}.nf-item small{display:block;color:var(--text-muted)}.nf-new{border-color:var(--peach);background:#fff6ee}.nf-new small{color:#c2591a;font-weight:800}.nf-read{opacity:.6}@keyframes qhl{0%{box-shadow:0 0 0 0 rgba(242,123,53,.0);background:#fff1e0}20%{box-shadow:0 0 0 5px rgba(242,123,53,.55)}100%{box-shadow:0 0 0 0 rgba(242,123,53,0)}}.queue-card.qhl,.day-queue-item.qhl{animation:qhl 2.6s ease 1;outline:3px solid var(--peach);outline-offset:2px;border-radius:18px}.nf-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:10px 12px;margin:6px 0;border:1.5px solid var(--border-warm);border-radius:12px;background:#fff;font:inherit;font-size:.86rem;cursor:pointer;color:var(--text-espresso)}.nf-item:hover{border-color:var(--peach);background:var(--peach-light)}.nf-item small{display:block;color:var(--text-muted);font-weight:600}.nf-item .go{margin-left:auto;color:var(--peach-dark);font-weight:800;white-space:nowrap}</style>
 <style id="cr-css">
 .cr-card{border:1px solid var(--border-peach);background:linear-gradient(180deg,#fffaf3,#fff);border-radius:16px;padding:12px 14px;box-shadow:0 2px 8px rgba(194,89,26,.08);text-align:left}
@@ -9360,21 +9360,60 @@ try { renderPromo(); } catch (e) {}
 /* เครื่องดื่ม: เลือกได้หลายรายการ (เก็บเป็นข้อความคั่นด้วย " + ") */
 const DRINK_SEP = ' + ';
 function drinkList(str) { str = String(str || ''); return (!str || str === NO_DRINK) ? [] : str.split(DRINK_SEP).filter(Boolean); }
-drinkPriceOf = function (str) { return drinkList(str).reduce(function (s, n) { const d = DRINKS.find(function (x) { return x.name === n; }); return s + (d ? d.price : 0); }, 0); };
+/* ระดับความหวาน: เก็บต่อท้ายชื่อเมนู เช่น "ลาเต้เย็น (หวาน 50%)" */
+const SWEET_LEVELS = [0, 25, 50, 100], SWEET_DEFAULT = 100;
+function sweetLabel(v) { return v === 0 ? 'ไม่หวาน 0%' : 'หวาน ' + v + '%'; }
+function sweetTag(v) { return ' (' + sweetLabel(v) + ')'; }
+function drinkSweet(s) { const v = SWEET_LEVELS.find(function (x) { return String(s).endsWith(sweetTag(x)); }); return v === undefined ? null : v; }
+function drinkBase(s) { s = String(s); const v = drinkSweet(s); return v === null ? s : s.slice(0, s.length - sweetTag(v).length); }
+function sweetChips(i, cur) {
+    return '<span class="sw-chips">' + SWEET_LEVELS.map(function (v) { return '<button type="button" class="sw-chip' + (cur === v ? ' on' : '') + '" aria-pressed="' + (cur === v) + '" data-i="' + i + '" data-sw="' + v + '">' + sweetLabel(v) + '</button>'; }).join('') + '</span>';
+}
+function bindSweetChips(box, hid) {
+    box.querySelectorAll('.sw-chip').forEach(function (b) {
+        b.addEventListener('click', function () {
+            const l = drinkList(hid.value), i = +b.dataset.i;
+            l[i] = drinkBase(l[i]) + sweetTag(+b.dataset.sw);
+            drinkSetVal(hid, l);
+            if (hid.id === 'qmodal-drink') renderModalDrinkList();
+        });
+    });
+}
+function closeSweetPop() { const el = document.getElementById('sweet-pop'); if (el) el.remove(); }
+function openSweetPop(name) {
+    const hid = document.getElementById('cust-drink'); if (!hid) return;
+    closeSweetPop();
+    const picked = drinkList(hid.value).find(function (n) { return drinkBase(n) === name; });
+    const el = document.createElement('div'); el.id = 'sweet-pop';
+    el.innerHTML = '<div class="sw-panel" role="dialog" aria-modal="true" aria-label="เลือกระดับความหวาน"><h3>' + escapeHtml(name) + '</h3><div class="field-label">เลือกระดับความหวาน</div>' + sweetChips(0, picked ? drinkSweet(picked) : null) + (picked ? '<button type="button" class="sw-act sw-del">เอาเมนูนี้ออก</button>' : '') + '<button type="button" class="sw-act sw-cancel">ยกเลิก</button></div>';
+    el.addEventListener('click', function (e) {
+        const chip = e.target.closest('.sw-chip');
+        if (!chip && e.target !== el && !e.target.closest('.sw-act')) return;
+        if (chip || e.target.closest('.sw-del')) {
+            const l = drinkList(hid.value), k = l.map(drinkBase).indexOf(name);
+            if (!chip) l.splice(k, 1);
+            else if (k < 0) l.push(name + sweetTag(+chip.dataset.sw));
+            else l[k] = name + sweetTag(+chip.dataset.sw);
+            drinkSetVal(hid, l);
+        }
+        closeSweetPop();
+    });
+    document.body.appendChild(el);
+}
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSweetPop(); });
+drinkPriceOf = function (str) { return drinkList(str).reduce(function (s, n) { const d = DRINKS.find(function (x) { return x.name === drinkBase(n); }); return s + (d ? d.price : 0); }, 0); };
 fillDrinkSelect = function () {};
 function drinkSetVal(el, arr) { el.value = arr.length ? arr.join(DRINK_SEP) : NO_DRINK; el.dispatchEvent(new Event('change')); }
 custPickDrink = function (i) {
     const s = document.getElementById('cust-drink'); if (!s) return;
     if (i < 0) return drinkSetVal(s, []);
     const d = drkShown[i]; if (!d) return;
-    const l = drinkList(s.value), k = l.indexOf(d.name);
-    if (k >= 0) l.splice(k, 1); else l.push(d.name);
-    drinkSetVal(s, l);
+    openSweetPop(d.name);
 };
 renderDrinkCards = function () {
     const tabs = document.getElementById('cust-drink-tabs'), box = document.getElementById('cust-drink-cards'), sel = document.getElementById('cust-drink');
     if (!tabs || !box || !sel) return;
-    const vis = DRINKS.filter(function (d) { return !d.hidden && d.price > 0; }), cats = drkCats(vis), cur = drinkList(sel.value);
+    const vis = DRINKS.filter(function (d) { return !d.hidden && d.price > 0; }), cats = drkCats(vis), picked = drinkList(sel.value), cur = picked.map(drinkBase);
     if (drkTab !== 'all' && cats.indexOf(drkTab) === -1) drkTab = 'all';
     tabs.style.display = cats.length > 1 ? '' : 'none';
     const keep = tabs.scrollLeft;
@@ -9386,26 +9425,29 @@ renderDrinkCards = function () {
     drkShown = vis.filter(function (d) { return drkTab === 'all' || d.cat === drkTab; });
     box.innerHTML = '<button type="button" class="drk-card none' + (!cur.length ? ' selected' : '') + '" aria-pressed="' + (!cur.length) + '" onclick="custPickDrink(-1)"><span class="drk-name">🚫 ' + NO_DRINK + '</span><span class="svc-check">✓</span></button>' +
         drkShown.map(function (d, i) {
-            const on = cur.indexOf(d.name) !== -1;
-            return '<button type="button" class="drk-card' + (on ? ' selected' : '') + '" aria-pressed="' + on + '" onclick="custPickDrink(' + i + ')"><span class="drk-img">' + (d.photo ? '<img src="' + d.photo + '" alt="" loading="lazy">' : '☕') + '</span><span class="drk-name">' + escapeHtml(d.name) + '</span><span class="drk-price">' + d.price.toLocaleString() + ' ฿</span><span class="svc-check">✓</span></button>';
+            const on = cur.indexOf(d.name) !== -1, sw = on ? drinkSweet(picked[cur.indexOf(d.name)]) : null;
+            return '<button type="button" class="drk-card' + (on ? ' selected' : '') + '" aria-pressed="' + on + '" onclick="custPickDrink(' + i + ')"><span class="drk-img">' + (d.photo ? '<img src="' + d.photo + '" alt="" loading="lazy">' : '☕') + '</span><span class="drk-name">' + escapeHtml(d.name) + '</span><span class="drk-price">' + d.price.toLocaleString() + ' ฿</span>' + (sw === null ? '' : '<span class="drk-sweet">' + sweetLabel(sw) + '</span>') + '<span class="svc-check">✓</span></button>';
         }).join('');
 };
 /* ฟอร์มเพิ่ม/แก้คิวของ Admin */
 function renderModalDrinkList() {
     const box = document.getElementById('qmodal-drink-list'), hid = document.getElementById('qmodal-drink'); if (!box || !hid) return;
-    const cur = drinkList(hid.value), names = DRINKS.map(function (d) { return d.name; });
-    const extra = cur.filter(function (n) { return names.indexOf(n) === -1; }).map(function (n) { return { name: n, price: 0, hidden: false }; });
+    const cur = drinkList(hid.value), bases = cur.map(drinkBase), names = DRINKS.map(function (d) { return d.name; });
+    const extra = bases.filter(function (n) { return names.indexOf(n) === -1; }).map(function (n) { return { name: n, price: 0, hidden: false }; });
     box.innerHTML = DRINKS.concat(extra).map(function (d) {
-        const on = cur.indexOf(d.name) !== -1;
-        return '<label class="drk-check' + (on ? ' on' : '') + '"><input type="checkbox" value="' + escapeHtml(d.name) + '"' + (on ? ' checked' : '') + '><span>' + escapeHtml(d.name) + (d.hidden ? ' (ซ่อน)' : '') + '</span>' + (d.price > 0 ? '<b>' + d.price.toLocaleString() + ' ฿</b>' : '') + '</label>';
+        const i = bases.indexOf(d.name), on = i !== -1;
+        return '<label class="drk-check' + (on ? ' on' : '') + '"><input type="checkbox" value="' + escapeHtml(d.name) + '"' + (on ? ' checked' : '') + '><span>' + escapeHtml(d.name) + (d.hidden ? ' (ซ่อน)' : '') + '</span>' + (d.price > 0 ? '<b>' + d.price.toLocaleString() + ' ฿</b>' : '') + '</label>' + (on ? sweetChips(i, drinkSweet(cur[i])) : '');
     }).join('');
     box.querySelectorAll('input').forEach(function (cb) {
         cb.addEventListener('change', function () {
-            const l = Array.from(box.querySelectorAll('input:checked')).map(function (x) { return x.value; });
-            hid.value = l.length ? l.join(DRINK_SEP) : NO_DRINK; cb.closest('.drk-check').classList.toggle('on', cb.checked);
-            hid.dispatchEvent(new Event('change'));
+            const l = drinkList(hid.value), k = l.map(drinkBase).indexOf(cb.value);
+            if (cb.checked && k < 0) l.push(cb.value + sweetTag(SWEET_DEFAULT));
+            if (!cb.checked && k >= 0) l.splice(k, 1);
+            drinkSetVal(hid, l);
+            renderModalDrinkList();
         });
     });
+    bindSweetChips(box, hid);
 }
 const _oqm9 = openQueueModal;
 openQueueModal = function () { const r = _oqm9.apply(this, arguments); renderModalDrinkList(); return r; };
